@@ -153,6 +153,15 @@ def api_preview_render():
 def generate():
     from backend import application as app_module
 
+    render_limiter = current_app.extensions.get("render_rate_limiter")
+    if render_limiter is not None and not render_limiter.allow(
+        str(request.remote_addr or "unknown")
+    ):
+        return _json_error(
+            "Terlalu banyak permintaan pembuatan surat. Coba lagi beberapa saat lagi.",
+            429,
+        )
+
     output_format = _normalize_text(request.form.get("output_format", "docx")).casefold()
     if output_format not in {"docx", "pdf"}:
         return _json_error(

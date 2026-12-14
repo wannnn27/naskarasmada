@@ -1396,6 +1396,7 @@ class PublicAdminWorkflowTests(unittest.TestCase):
                 "AUTH_PASSWORD_HASH": "",
                 "AUTH_ENABLED": True,
                 "BIND_HOST": "127.0.0.1",
+                "TEMPLATE_POLL_SECONDS": 0,
                 "KEPSEK_NIP": TEST_KEPSEK_NIP,
                 "NOW_FUNC": lambda: FIXED_NOW,
             }

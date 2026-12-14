@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hmac
 import logging
 import os
@@ -46,6 +47,7 @@ from .repositories.template_repository import (
 )
 from .security import (
     LoginRateLimiter,
+    RequestRateLimiter,
     _auth_version,
     _csrf_token,
     _is_loopback_address,
@@ -61,6 +63,46 @@ from .services.letter_service import _json_error, get_surat_context
 from .services.master_data_service import _load_master_state, _validate_templates, validate_master_data
 from .services.rendering_service import _check_rendered_docx, _render_letter
 from .utils import _normalize_text, format_tanggal_indo
+
+
+_COMPRESSIBLE_PREFIXES = (
+    "text/",
+    "application/json",
+    "application/javascript",
+    "application/xml",
+    "image/svg+xml",
+)
+
+
+def _compress_response_if_beneficial(response) -> None:
+    """Gzip respons dinamis agar HTML/JSON terkirim lebih kecil.
+
+    ``send_file`` memakai ``direct_passthrough`` sehingga aset statis lewati
+    tanpa dibaca ulang ke memori. ``set_data`` sekaligus memperbarui
+    ``Content-Length``.
+    """
+
+    if (
+        request.method == "HEAD"
+        or response.direct_passthrough
+        or not 200 <= response.status_code < 300
+        or "Content-Encoding" in response.headers
+        or request.accept_encodings["gzip"] <= 0
+    ):
+        return
+    mimetype = (response.mimetype or "").casefold()
+    if not mimetype.startswith(_COMPRESSIBLE_PREFIXES):
+        return
+    data = response.get_data()
+    if len(data) < 500:
+        return
+    compressed = gzip.compress(data, compresslevel=5)
+    if len(compressed) >= len(data):
+        return
+    response.set_data(compressed)
+    response.headers["Content-Encoding"] = "gzip"
+    response.vary.add("Accept-Encoding")
+    response.headers.pop("ETag", None)
 
 
 def _environment_integer(name: str, default: int) -> int:
@@ -115,6 +157,16 @@ def _validate_app_configuration(app: Flask, is_vercel: bool) -> tuple[set[str], 
         raise DataValidationError("ESURAT_LOGIN_MAX_ATTEMPTS harus berada pada rentang 1-20")
     if not 60 <= int(app.config["LOGIN_WINDOW_SECONDS"]) <= 3600:
         raise DataValidationError("ESURAT_LOGIN_WINDOW_SECONDS harus 60-3600 detik")
+    if not 0 <= int(app.config["TEMPLATE_POLL_SECONDS"]) <= 3600:
+        raise DataValidationError("ESURAT_TEMPLATE_POLL_SECONDS harus 0-3600 detik")
+    if not 1 <= int(app.config["RENDER_RATE_MAX"]) <= 10_000:
+        raise DataValidationError("ESURAT_RENDER_RATE_MAX harus berada pada rentang 1-10000")
+    if not 1 <= int(app.config["RENDER_RATE_WINDOW"]) <= 3600:
+        raise DataValidationError("ESURAT_RENDER_RATE_WINDOW harus 1-3600 detik")
+    if not 64 * 1024 <= int(app.config["MAX_FORM_MEMORY_SIZE"]) <= 16 * 1024 * 1024:
+        raise DataValidationError("ESURAT_MAX_FORM_MEMORY harus 64 KB-16 MB")
+    if not 1 <= int(app.config["MAX_FORM_PARTS"]) <= 10_000:
+        raise DataValidationError("ESURAT_MAX_FORM_PARTS harus berada pada rentang 1-10000")
 
     app.extensions["auth_users"] = auth_users
     app.extensions["admin_hosts"] = admin_hosts
@@ -133,6 +185,8 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         TEMPLATE_DIR=TEMPLATE_DIR,
         DATABASE=os.getenv("DATABASE_URL", str(DB_PATH)),
         MAX_CONTENT_LENGTH=MAX_TEMPLATE_BYTES + 128 * 1024,
+        MAX_FORM_MEMORY_SIZE=_environment_integer("ESURAT_MAX_FORM_MEMORY", 2 * 1024 * 1024),
+        MAX_FORM_PARTS=_environment_integer("ESURAT_MAX_FORM_PARTS", 1000),
         NOW_FUNC=lambda: datetime.now(WIB),
         KEPSEK_NIP=os.getenv("ESURAT_KEPSEK_NIP", ""),
         AUTH_USERNAME=os.getenv("ESURAT_USERNAME", ""),
@@ -150,12 +204,19 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         SESSION_COOKIE_SECURE=_env_bool("ESURAT_HTTPS", False),
+        SESSION_COOKIE_PATH="/",
+        SESSION_COOKIE_NAME=(
+            "__Host-sipena_session" if _env_bool("ESURAT_HTTPS", False) else "sipena_session"
+        ),
         PERMANENT_SESSION_LIFETIME=timedelta(
             hours=_environment_integer("ESURAT_SESSION_HOURS", 8)
         ),
         SESSION_REFRESH_EACH_REQUEST=True,
         LOGIN_MAX_ATTEMPTS=_environment_integer("ESURAT_LOGIN_MAX_ATTEMPTS", 5),
         LOGIN_WINDOW_SECONDS=_environment_integer("ESURAT_LOGIN_WINDOW_SECONDS", 900),
+        TEMPLATE_POLL_SECONDS=_environment_integer("ESURAT_TEMPLATE_POLL_SECONDS", 10),
+        RENDER_RATE_MAX=_environment_integer("ESURAT_RENDER_RATE_MAX", 60),
+        RENDER_RATE_WINDOW=_environment_integer("ESURAT_RENDER_RATE_WINDOW", 60),
         ADMIN_HOSTS=os.getenv("ESURAT_ADMIN_HOSTS", ""),
         PUBLIC_HOSTS=os.getenv("ESURAT_PUBLIC_HOSTS", ""),
         PUBLIC_URL=os.getenv("ESURAT_PUBLIC_URL", ""),
@@ -180,6 +241,17 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         int(app.config["LOGIN_MAX_ATTEMPTS"]),
         int(app.config["LOGIN_WINDOW_SECONDS"]),
     )
+    # Batas agregat per alamat IP mencegah password spraying lintas username.
+    app.extensions["login_ip_rate_limiter"] = LoginRateLimiter(
+        int(app.config["LOGIN_MAX_ATTEMPTS"]) * 5,
+        int(app.config["LOGIN_WINDOW_SECONDS"]),
+    )
+    if not app.config.get("TESTING"):
+        # Batasi render DOCX/PDF publik agar tidak menjadi vektor kehabisan CPU.
+        app.extensions["render_rate_limiter"] = RequestRateLimiter(
+            int(app.config["RENDER_RATE_MAX"]),
+            int(app.config["RENDER_RATE_WINDOW"]),
+        )
 
     cast(dict[str, Any], app.jinja_env.globals)["csrf_token"] = _csrf_token
     cast(dict[str, Any], app.jinja_env.globals)["login_required"] = bool(
@@ -191,6 +263,7 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
 
     database_lock = threading.Lock()
     app.extensions["database_initialized"] = False
+    app.extensions["custom_template_checked_at"] = 0.0
 
     def refresh_custom_templates() -> None:
         registry = dict(JENIS_SURAT)
@@ -205,13 +278,21 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         app.extensions["custom_template_fingerprint"] = custom_templates_fingerprint(
             custom_templates
         )
+        app.extensions["custom_template_checked_at"] = time.monotonic()
 
-    def refresh_custom_templates_if_changed() -> None:
-        # Query ini hanya membaca metadata (tanpa blob) dan diperlukan agar
-        # instance lain melihat perubahan template tanpa restart. Cache lokal
-        # sengaja tidak dipakai: deployment multi-instance harus tetap konsisten.
+    def refresh_custom_templates_if_changed(force: bool = False) -> None:
+        # Fingerprint hanya membaca metadata (tanpa blob) agar instance lain
+        # melihat perubahan template tanpa restart. Pemeriksaan di-throttle agar
+        # setiap request tidak membuka koneksi database baru; penulisan template
+        # di proses ini tetap memanggil refresh secara eksplisit.
+        poll_seconds = int(app.config.get("TEMPLATE_POLL_SECONDS", 10))
+        now_monotonic = time.monotonic()
+        last_check = float(app.extensions.get("custom_template_checked_at", 0.0))
+        if not force and poll_seconds > 0 and now_monotonic - last_check < poll_seconds:
+            return
         database = app.config["DATABASE"]
         fingerprint = load_custom_templates_fingerprint(database)
+        app.extensions["custom_template_checked_at"] = time.monotonic()
         if fingerprint == app.extensions.get("custom_template_fingerprint"):
             return
         with database_lock:
@@ -363,6 +444,9 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; "
             "img-src 'self' data:; "
@@ -372,6 +456,7 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         )
         if request.is_secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        _compress_response_if_beneficial(response)
         return response
 
     @app.errorhandler(RequestValidationError)
@@ -434,4 +519,6 @@ def run(app_instance: Flask | None = None) -> None:
         port=int(web_app.config["BIND_PORT"]),
         threads=int(web_app.config["SERVER_THREADS"]),
         clear_untrusted_proxy_headers=True,
+        # Jangan bocorkan nama/versi server pada header ``Server``.
+        ident="SIPENA",
     )

@@ -97,6 +97,11 @@ def _connect_db(
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 10000")
+    # WAL sudah persisten di level database. NORMAL aman untuk WAL dan jauh
+    # lebih cepat dari FULL, sementara cache/temp in-memory mengurangi I/O.
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA cache_size = -20000")
+    conn.execute("PRAGMA temp_store = MEMORY")
     return conn
 
 

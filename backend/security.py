@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from flask import current_app, jsonify, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from .errors import DataValidationError
 from .utils import _normalize_text
@@ -24,6 +24,10 @@ from .utils import _normalize_text
 
 AUTH_ROLES = {"admin", "operator"}
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$")
+
+# Hash dummy dengan biaya yang sama seperti hash akun asli. Dipakai untuk
+# menjaga waktu respons login agar tidak membocorkan username yang terdaftar.
+DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32))
 
 
 def _is_loopback_address(address: str | None) -> bool:
@@ -331,3 +335,38 @@ class LoginRateLimiter:
     def clear(self, key: str) -> None:
         with self._lock:
             self._attempts.pop(key, None)
+
+
+class RequestRateLimiter:
+    """Pembatas laju sliding-window sederhana untuk endpoint mahal.
+
+    Berbeda dari :class:`LoginRateLimiter`, setiap permintaan dicatat tanpa
+    menunggu kegagalan. Dipakai untuk melindungi endpoint render DOCX/PDF dari
+    penyalahgunaan CPU dan penggunaan berlebihan.
+    """
+
+    def __init__(self, max_hits: int, window_seconds: int, max_keys: int = 4096) -> None:
+        self.max_hits = max_hits
+        self.window_seconds = window_seconds
+        self.max_keys = max_keys
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        """Catat satu permintaan dan kembalikan ``False`` bila kuota terlampaui."""
+
+        now_monotonic = time.monotonic()
+        cutoff = now_monotonic - self.window_seconds
+        with self._lock:
+            if key not in self._hits and len(self._hits) >= self.max_keys:
+                for stale_key in [k for k, values in self._hits.items() if not values or values[-1] < cutoff]:
+                    self._hits.pop(stale_key, None)
+                while len(self._hits) >= self.max_keys:
+                    self._hits.pop(next(iter(self._hits)))
+            hits = self._hits[key]
+            while hits and hits[0] < cutoff:
+                hits.popleft()
+            if len(hits) >= self.max_hits:
+                return False
+            hits.append(now_monotonic)
+            return True

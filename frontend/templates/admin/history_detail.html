@@ -13,23 +13,41 @@
   <a class="admin-btn admin-btn-secondary" href="{{ url_for('admin.history') }}">Kembali ke riwayat</a>
 {% endblock %}
 {% block content %}
+{% set status_class = 'status-success' if item.status == 'generated' else ('status-warning' if item.status == 'rendering' else ('status-neutral' if item.status not in ['failed', 'cancelled'] else 'status-danger')) %}
 <section class="admin-panel tu-detail-panel">
-  <h2>Informasi surat</h2>
-  <dl class="tu-detail-list">
-    <div><dt>Status</dt><dd>{{ {'generated':'Dokumen dibuat', 'failed':'Pembuatan gagal', 'rendering':'Sedang diproses', 'cancelled':'Dibatalkan'}.get(item.status, 'Data lama') }}</dd></div>
+  <header class="tu-detail-head">
+    <div>
+      <span class="admin-section-kicker">Ringkasan administrasi</span>
+      <h2>Informasi surat</h2>
+    </div>
+    <span class="admin-status {{ status_class }}">{{ {'generated':'Dokumen dibuat', 'failed':'Pembuatan gagal', 'rendering':'Sedang diproses', 'cancelled':'Dibatalkan'}.get(item.status, 'Data lama') }}</span>
+  </header>
+
+  <dl class="tu-detail-grid">
     <div><dt>Nama pemohon</dt><dd>{{ item.nama_pemohon or '-' }}</dd></div>
     <div><dt>Identitas pemohon</dt><dd>{{ item.id_pemohon or '-' }}</dd></div>
     <div><dt>Kategori</dt><dd>{{ item.kategori or '-' }}</dd></div>
-    <div><dt>Keperluan</dt><dd>{{ item.keperluan or '-' }}</dd></div>
     <div><dt>Dibuat oleh</dt><dd>{{ item.created_by or 'Data lama' }} · {{ item.created_by_role or '-' }}</dd></div>
     <div><dt>Waktu dibuat</dt><dd>{{ item.created_at_display }} WIB</dd></div>
     <div><dt>Terakhir diperbarui</dt><dd>{{ item.updated_at_display }}</dd></div>
-    {% if item.status == 'cancelled' %}
-    <div><dt>Dibatalkan oleh</dt><dd>{{ item.cancelled_by or '-' }}</dd></div>
-    <div><dt>Waktu pembatalan</dt><dd>{{ item.cancelled_at_display }}</dd></div>
-    <div><dt>Alasan pembatalan</dt><dd>{{ item.cancel_reason or '-' }}</dd></div>
-    {% endif %}
   </dl>
+
+  <div class="tu-detail-block">
+    <span>Keperluan</span>
+    <p>{{ item.keperluan or '-' }}</p>
+  </div>
+
+  {% if item.status == 'cancelled' %}
+    <div class="tu-detail-block tu-detail-block-danger">
+      <span>Catatan pembatalan</span>
+      <dl class="tu-detail-grid two">
+        <div><dt>Dibatalkan oleh</dt><dd>{{ item.cancelled_by or '-' }}</dd></div>
+        <div><dt>Waktu pembatalan</dt><dd>{{ item.cancelled_at_display }}</dd></div>
+      </dl>
+      <p><strong>Alasan:</strong> {{ item.cancel_reason or '-' }}</p>
+    </div>
+  {% endif %}
+
   <p class="tu-support-note">Status dokumen dibuat berarti file berhasil dihasilkan. Pemeriksaan isi, pencetakan, dan pengesahan tetap mengikuti prosedur sekolah. {% if role == 'admin' %}Berkas arsip digital dapat dibuka dari menu Arsip Surat jika tersedia.{% else %}Riwayat ini menampilkan catatan administrasi; akses arsip digital hanya tersedia bagi admin.{% endif %}</p>
   {% if item.status == 'failed' %}
     <p class="admin-alert error">

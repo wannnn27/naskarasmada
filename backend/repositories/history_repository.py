@@ -202,34 +202,30 @@ def load_admin_overview() -> dict[str, Any]:
         status_rows = conn.execute(
             f"SELECT status, COUNT(*) AS total FROM {history_table} GROUP BY status"
         ).fetchall()
-        month_row = conn.execute(
+        # Satu query untuk bulan berjalan + bulan sebelumnya mengurangi round-trip
+        # terutama saat database PostgreSQL jarak jauh dipakai.
+        date_expr = "created_at" if postgres else "datetime(created_at)"
+        summary_row = conn.execute(
             db._sql(
-                f"SELECT COUNT(*) AS total FROM {history_table} WHERE "
-                + (
-                    "created_at >= ? AND created_at < ?"
-                    if postgres
-                    else "datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)"
-                ),
+                f"SELECT "
+                f"SUM(CASE WHEN {date_expr} >= ? AND {date_expr} < ? THEN 1 ELSE 0 END) AS month_total, "
+                f"SUM(CASE WHEN {date_expr} >= ? AND {date_expr} < ? THEN 1 ELSE 0 END) AS previous_total "
+                f"FROM {history_table} WHERE {date_expr} >= ? AND {date_expr} < ?",
                 postgres,
             ),
-            (month_start.isoformat(), next_month_start.isoformat()),
+            (
+                month_start.isoformat(),
+                next_month_start.isoformat(),
+                previous_month_start.isoformat(),
+                month_start.isoformat(),
+                previous_month_start.isoformat(),
+                next_month_start.isoformat(),
+            ),
         ).fetchone()
-        if month_row is None:
+        if summary_row is None:
             raise RuntimeError("Database tidak mengembalikan ringkasan surat bulan berjalan")
-        month_total = int(month_row["total"])
-        previous_month_row = conn.execute(
-            db._sql(
-                f"SELECT COUNT(*) AS total FROM {history_table} WHERE "
-                + (
-                    "created_at >= ? AND created_at < ?"
-                    if postgres
-                    else "datetime(created_at) >= datetime(?) AND datetime(created_at) < datetime(?)"
-                ),
-                postgres,
-            ),
-            (previous_month_start.isoformat(), month_start.isoformat()),
-        ).fetchone()
-        previous_month_total = int(previous_month_row["total"]) if previous_month_row else 0
+        month_total = int(summary_row["month_total"] or 0)
+        previous_month_total = int(summary_row["previous_total"] or 0)
         # Tarik jendela lebih lebar agar konversi zona waktu offset dihitung di Python.
         activity_rows = conn.execute(
             db._sql(

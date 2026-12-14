@@ -20,71 +20,53 @@
 <div class="dash">
   <section class="dash-stats" aria-label="Ringkasan surat">
     <article class="dash-stat">
-      <div class="dash-stat-head">
-        <span class="dash-stat-icon blue"><i class="fa-solid fa-envelope-open-text"></i></span>
-        <span class="dash-stat-label">Aktivitas bulan ini</span>
-      </div>
+      <p class="dash-stat-label">Aktivitas bulan ini</p>
       <div class="dash-stat-value">
         <strong>{{ overview.month_total }}</strong>
         {% if overview.month_delta is not none %}
-          <span class="dash-delta {{ 'up' if overview.month_delta >= 0 else 'down' }}">
-            <i class="fa-solid {{ 'fa-arrow-trend-up' if overview.month_delta >= 0 else 'fa-arrow-trend-down' }}"></i>{{ overview.month_delta }}%
-          </span>
+          <span class="dash-stat-trend {{ 'up' if overview.month_delta >= 0 else 'down' }}">{{ '+' if overview.month_delta > 0 else '' }}{{ overview.month_delta }}%</span>
         {% else %}
-          <span class="dash-delta neutral">Bulan berjalan</span>
+          <span class="dash-stat-trend neutral">Bulan berjalan</span>
         {% endif %}
       </div>
       <p class="dash-stat-note">Bulan lalu {{ overview.previous_month_total }} surat</p>
     </article>
 
     <article class="dash-stat">
-      <div class="dash-stat-head">
-        <span class="dash-stat-icon blue"><i class="fa-solid fa-layer-group"></i></span>
-        <span class="dash-stat-label">Total surat</span>
-      </div>
+      <p class="dash-stat-label">Total surat</p>
       <div class="dash-stat-value">
         <strong>{{ overview.total }}</strong>
-        <span class="dash-delta neutral">Sepanjang waktu</span>
+        <span class="dash-stat-trend neutral">Sepanjang waktu</span>
       </div>
       <p class="dash-stat-note">Seluruh riwayat persuratan</p>
     </article>
 
     <article class="dash-stat">
-      <div class="dash-stat-head">
-        <span class="dash-stat-icon emerald"><i class="fa-solid fa-circle-check"></i></span>
-        <span class="dash-stat-label">Dokumen dibuat</span>
-      </div>
+      <p class="dash-stat-label">Dokumen dibuat</p>
       <div class="dash-stat-value">
         <strong>{{ overview.status.generated }}</strong>
-        <span class="dash-delta up"><i class="fa-solid fa-arrow-trend-up"></i>{{ overview.success_rate }}%</span>
+        <span class="dash-stat-trend neutral">{{ overview.success_rate }}% berhasil</span>
       </div>
       <p class="dash-stat-note">Surat berhasil diterbitkan</p>
     </article>
 
     <article class="dash-stat">
-      <div class="dash-stat-head">
-        <span class="dash-stat-icon crimson"><i class="fa-solid fa-ban"></i></span>
-        <span class="dash-stat-label">Dibatalkan</span>
-      </div>
+      <p class="dash-stat-label">Dibatalkan</p>
       <div class="dash-stat-value">
         <strong>{{ overview.status.cancelled }}</strong>
-        <span class="dash-delta neutral">{{ cancel_rate }}% dari total</span>
+        <span class="dash-stat-trend neutral">{{ cancel_rate }}% dari total</span>
       </div>
       <p class="dash-stat-note">Nomor surat tetap tersimpan</p>
     </article>
 
     <article class="dash-stat">
-      <div class="dash-stat-head">
-        <span class="dash-stat-icon amber"><i class="fa-solid fa-triangle-exclamation"></i></span>
-        <span class="dash-stat-label">Perlu perhatian</span>
-      </div>
+      <p class="dash-stat-label">Perlu perhatian</p>
       <div class="dash-stat-value">
         <strong>{{ overview.needs_attention }}</strong>
-        <span class="dash-delta {{ 'down' if overview.needs_attention else 'up' }}">{{ 'Prioritas' if overview.needs_attention else 'Aman' }}</span>
+        <span class="dash-stat-trend {{ 'down' if overview.needs_attention else 'up' }}">{{ 'Prioritas' if overview.needs_attention else 'Aman' }}</span>
       </div>
       <p class="dash-stat-note">
-        <a class="dash-inline-link" href="{{ url_for('admin.history', status='failed') }}">{{ overview.status.failed }} gagal</a>
-        ·
+        <a class="dash-inline-link" href="{{ url_for('admin.history', status='failed') }}">{{ overview.status.failed }} gagal</a>,
         <a class="dash-inline-link" href="{{ url_for('admin.history', status='rendering') }}">{{ overview.status.rendering }} diproses</a>
       </p>
     </article>
@@ -107,7 +89,7 @@
             <small>Dibuat</small>
             <strong>{{ overview.activity_generated }}</strong>
           </span>
-          <span class="dash-delta up">30 hari</span>
+          <span class="dash-legend-window">{{ overview.activity_window_days }} hari</span>
         </div>
         <div class="dash-legend-card">
           <span class="dash-legend-icon soft"><i class="fa-solid fa-ban"></i></span>
@@ -115,7 +97,7 @@
             <small>Dibatalkan</small>
             <strong>{{ overview.activity_cancelled }}</strong>
           </span>
-          <span class="dash-delta neutral">30 hari</span>
+          <span class="dash-legend-window">{{ overview.activity_window_days }} hari</span>
         </div>
       </div>
 
