@@ -1,6 +1,25 @@
 (() => {
   'use strict';
 
+  document.querySelectorAll('.dash-bar[data-bar-height]').forEach((bar) => {
+    const height = Number(bar.getAttribute('data-bar-height'));
+    if (Number.isFinite(height) && height >= 0) {
+      bar.style.height = Math.min(100, height) + '%';
+    }
+  });
+  document.querySelectorAll('.dash-chart-x[data-columns]').forEach((axis) => {
+    const cols = Number(axis.getAttribute('data-columns'));
+    if (Number.isFinite(cols) && cols > 0) {
+      axis.style.gridTemplateColumns = 'repeat(' + Math.floor(cols) + ', minmax(0, 1fr))';
+    }
+  });
+  document.querySelectorAll('.dash-gauge[data-rate]').forEach((gauge) => {
+    const rate = Number(gauge.getAttribute('data-rate'));
+    if (Number.isFinite(rate)) {
+      gauge.style.setProperty('--rate', String(Math.max(0, Math.min(100, rate))));
+    }
+  });
+
   const form = document.querySelector('.admin-template-form');
   if (!form) return;
 

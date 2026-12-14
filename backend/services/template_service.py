@@ -5,10 +5,8 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from pathlib import PurePosixPath
 from typing import Any, Mapping
-
-from defusedxml import ElementTree  # type: ignore[untyped-import]
-from docxtpl import DocxTemplate
 
 from ..config import MAX_TEMPLATE_BYTES, TEMPLATE_KEY_RE
 from ..errors import RequestValidationError
@@ -109,12 +107,22 @@ def validate_custom_template(
         raise RequestValidationError("Template belum valid", field_errors, 422)
 
     try:
+        from defusedxml import ElementTree  # type: ignore[untyped-import]
+        from docxtpl import DocxTemplate
+
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             names = archive.namelist()
             if len(names) > 1000 or sum(item.file_size for item in archive.infolist()) > 20 * 1024 * 1024:
                 raise ValueError("isi DOCX terlalu besar")
             if "word/document.xml" not in names or len(names) != len(set(names)):
                 raise ValueError("struktur DOCX tidak lengkap atau entry duplikat")
+            if any(
+                "\\" in name
+                or name.startswith("/")
+                or ".." in PurePosixPath(name).parts
+                for name in names
+            ):
+                raise ValueError("path entry DOCX tidak valid")
             if any(item.flag_bits & 1 for item in archive.infolist()):
                 raise ValueError("DOCX terenkripsi tidak didukung")
             if any(
@@ -126,7 +134,7 @@ def validate_custom_template(
             if archive.testzip() is not None:
                 raise ValueError("arsip DOCX rusak")
             for name in names:
-                if name.endswith(".rels"):
+                if name.casefold().endswith(".rels"):
                     relationships = ElementTree.fromstring(archive.read(name))
                     if any(item.get("TargetMode", "").casefold() == "external" for item in relationships):
                         raise ValueError("tautan eksternal tidak diizinkan")

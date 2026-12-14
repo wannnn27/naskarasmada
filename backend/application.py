@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import hmac
 import logging
 import os
@@ -73,18 +74,45 @@ _COMPRESSIBLE_PREFIXES = (
     "image/svg+xml",
 )
 
+_TEMPLATE_REFRESH_ENDPOINTS = {
+    "public.index",
+    "public.api_fields",
+    "public.api_preview_render",
+    "public.generate",
+}
 
-def _compress_response_if_beneficial(response) -> None:
-    """Gzip respons dinamis agar HTML/JSON terkirim lebih kecil.
 
-    ``send_file`` memakai ``direct_passthrough`` sehingga aset statis lewati
-    tanpa dibaca ulang ke memori. ``set_data`` sekaligus memperbarui
-    ``Content-Length``.
-    """
+def _resolve_database_url() -> str:
+    for env_name in (
+        "DATABASE_URL",
+        "POSTGRES_URL",
+        "SUPABASE_DB_URL",
+        "POSTGRES_URL_NON_POOLING",
+    ):
+        raw = os.getenv(env_name, "").strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
+            raw = raw[1:-1].strip()
+        if raw:
+            return raw
+    return str(DB_PATH)
+
+
+def _compute_static_version(static_dir: Path) -> str:
+    digest = hashlib.sha256()
+    if static_dir.is_dir():
+        for path in sorted(static_dir.rglob("*")):
+            if path.is_file() and path.suffix.casefold() in {".css", ".js", ".png", ".woff2"}:
+                stat = path.stat()
+                rel = path.relative_to(static_dir).as_posix()
+                digest.update(f"{rel}:{stat.st_size}:{stat.st_mtime_ns}\n".encode("utf-8"))
+    return digest.hexdigest()[:12]
+
+
+def _compress_response_if_beneficial(response, gzip_cache: dict[str, bytes] | None = None) -> None:
+    """Gzip respons dinamis dan aset teks statis agar payload terkirim jauh lebih kecil."""
 
     if (
         request.method == "HEAD"
-        or response.direct_passthrough
         or not 200 <= response.status_code < 300
         or "Content-Encoding" in response.headers
         or request.accept_encodings["gzip"] <= 0
@@ -93,12 +121,36 @@ def _compress_response_if_beneficial(response) -> None:
     mimetype = (response.mimetype or "").casefold()
     if not mimetype.startswith(_COMPRESSIBLE_PREFIXES):
         return
-    data = response.get_data()
+    if response.direct_passthrough:
+        if request.endpoint != "static":
+            return
+        content_length = response.content_length
+        if content_length is not None and (content_length < 500 or content_length > 512 * 1024):
+            return
+        cache_key = f"{request.path}|{response.headers.get('ETag', '')}"
+        if gzip_cache is not None and cache_key in gzip_cache:
+            response.direct_passthrough = False
+            response.close()
+            response.set_data(gzip_cache[cache_key])
+            response.headers["Content-Encoding"] = "gzip"
+            response.vary.add("Accept-Encoding")
+            response.headers.pop("ETag", None)
+            return
+        response.direct_passthrough = False
+        data = response.get_data()
+        response.close()
+    else:
+        data = response.get_data()
     if len(data) < 500:
         return
     compressed = gzip.compress(data, compresslevel=5)
     if len(compressed) >= len(data):
         return
+    if request.endpoint == "static" and gzip_cache is not None and len(data) <= 512 * 1024:
+        if len(gzip_cache) >= 64:
+            gzip_cache.clear()
+        cache_key = f"{request.path}|{response.headers.get('ETag', '')}"
+        gzip_cache[cache_key] = compressed
     response.set_data(compressed)
     response.headers["Content-Encoding"] = "gzip"
     response.vary.add("Accept-Encoding")
@@ -116,6 +168,11 @@ def _environment_integer(name: str, default: int) -> int:
 
 
 def _validate_app_configuration(app: Flask, is_vercel: bool) -> tuple[set[str], set[str]]:
+    if isinstance(app.config["DATABASE"], str):
+        cleaned_db = app.config["DATABASE"].strip()
+        if len(cleaned_db) >= 2 and cleaned_db[0] == cleaned_db[-1] and cleaned_db[0] in {'"', "'"}:
+            cleaned_db = cleaned_db[1:-1].strip()
+        app.config["DATABASE"] = cleaned_db
     if is_vercel and not str(app.config["DATABASE"]).startswith(("postgresql://", "postgres://")):
         raise DataValidationError(
             "DATABASE_URL PostgreSQL wajib diatur pada Vercel; database demo sementara tidak didukung"
@@ -163,6 +220,14 @@ def _validate_app_configuration(app: Flask, is_vercel: bool) -> tuple[set[str], 
         raise DataValidationError("ESURAT_RENDER_RATE_MAX harus berada pada rentang 1-10000")
     if not 1 <= int(app.config["RENDER_RATE_WINDOW"]) <= 3600:
         raise DataValidationError("ESURAT_RENDER_RATE_WINDOW harus 1-3600 detik")
+    if not 1 <= int(app.config["SEARCH_RATE_MAX"]) <= 10_000:
+        raise DataValidationError("ESURAT_SEARCH_RATE_MAX harus berada pada rentang 1-10000")
+    if not 1 <= int(app.config["SEARCH_RATE_WINDOW"]) <= 3600:
+        raise DataValidationError("ESURAT_SEARCH_RATE_WINDOW harus 1-3600 detik")
+    if not 1 <= int(app.config["PREVIEW_RATE_MAX"]) <= 10_000:
+        raise DataValidationError("ESURAT_PREVIEW_RATE_MAX harus berada pada rentang 1-10000")
+    if not 1 <= int(app.config["PREVIEW_RATE_WINDOW"]) <= 3600:
+        raise DataValidationError("ESURAT_PREVIEW_RATE_WINDOW harus 1-3600 detik")
     if not 64 * 1024 <= int(app.config["MAX_FORM_MEMORY_SIZE"]) <= 16 * 1024 * 1024:
         raise DataValidationError("ESURAT_MAX_FORM_MEMORY harus 64 KB-16 MB")
     if not 1 <= int(app.config["MAX_FORM_PARTS"]) <= 10_000:
@@ -180,10 +245,12 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         template_folder=str(PROJECT_ROOT / "frontend" / "templates"),
         static_folder=str(PROJECT_ROOT / "frontend" / "static"),
     )
+    is_vercel_env = bool(os.getenv("VERCEL"))
+    https_default = _env_bool("ESURAT_HTTPS", is_vercel_env)
     app.config.from_mapping(
         DATA_DIR=DATA_DIR,
         TEMPLATE_DIR=TEMPLATE_DIR,
-        DATABASE=os.getenv("DATABASE_URL", str(DB_PATH)),
+        DATABASE=_resolve_database_url(),
         MAX_CONTENT_LENGTH=MAX_TEMPLATE_BYTES + 128 * 1024,
         MAX_FORM_MEMORY_SIZE=_environment_integer("ESURAT_MAX_FORM_MEMORY", 2 * 1024 * 1024),
         MAX_FORM_PARTS=_environment_integer("ESURAT_MAX_FORM_PARTS", 1000),
@@ -203,10 +270,10 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         SECRET_KEY=os.getenv("ESURAT_SECRET_KEY", ""),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
-        SESSION_COOKIE_SECURE=_env_bool("ESURAT_HTTPS", False),
+        SESSION_COOKIE_SECURE=https_default,
         SESSION_COOKIE_PATH="/",
         SESSION_COOKIE_NAME=(
-            "__Host-sipena_session" if _env_bool("ESURAT_HTTPS", False) else "sipena_session"
+            "__Host-sipena_session" if https_default else "sipena_session"
         ),
         PERMANENT_SESSION_LIFETIME=timedelta(
             hours=_environment_integer("ESURAT_SESSION_HOURS", 8)
@@ -217,10 +284,14 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         TEMPLATE_POLL_SECONDS=_environment_integer("ESURAT_TEMPLATE_POLL_SECONDS", 10),
         RENDER_RATE_MAX=_environment_integer("ESURAT_RENDER_RATE_MAX", 60),
         RENDER_RATE_WINDOW=_environment_integer("ESURAT_RENDER_RATE_WINDOW", 60),
+        SEARCH_RATE_MAX=_environment_integer("ESURAT_SEARCH_RATE_MAX", 120),
+        SEARCH_RATE_WINDOW=_environment_integer("ESURAT_SEARCH_RATE_WINDOW", 60),
+        PREVIEW_RATE_MAX=_environment_integer("ESURAT_PREVIEW_RATE_MAX", 60),
+        PREVIEW_RATE_WINDOW=_environment_integer("ESURAT_PREVIEW_RATE_WINDOW", 60),
         ADMIN_HOSTS=os.getenv("ESURAT_ADMIN_HOSTS", ""),
         PUBLIC_HOSTS=os.getenv("ESURAT_PUBLIC_HOSTS", ""),
         PUBLIC_URL=os.getenv("ESURAT_PUBLIC_URL", ""),
-        TRUST_PROXY=_env_bool("ESURAT_TRUST_PROXY", bool(os.getenv("VERCEL"))),
+        TRUST_PROXY=_env_bool("ESURAT_TRUST_PROXY", is_vercel_env),
         AUTO_MIGRATE_DATABASE=_env_bool("ESURAT_AUTO_MIGRATE_DATABASE", False),
         INIT_DB_ON_CREATE=False,
     )
@@ -246,13 +317,34 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         int(app.config["LOGIN_MAX_ATTEMPTS"]) * 5,
         int(app.config["LOGIN_WINDOW_SECONDS"]),
     )
+    # Batas agregat per username mencegah distributed brute-force dari banyak IP.
+    app.extensions["login_user_rate_limiter"] = LoginRateLimiter(
+        int(app.config["LOGIN_MAX_ATTEMPTS"]) * 3,
+        int(app.config["LOGIN_WINDOW_SECONDS"]),
+    )
     if not app.config.get("TESTING"):
-        # Batasi render DOCX/PDF publik agar tidak menjadi vektor kehabisan CPU.
+        # Batasi render DOCX/PDF, preview, dan pencarian publik terhadap penyalahgunaan.
         app.extensions["render_rate_limiter"] = RequestRateLimiter(
             int(app.config["RENDER_RATE_MAX"]),
             int(app.config["RENDER_RATE_WINDOW"]),
         )
+        app.extensions["search_rate_limiter"] = RequestRateLimiter(
+            int(app.config["SEARCH_RATE_MAX"]),
+            int(app.config["SEARCH_RATE_WINDOW"]),
+        )
+        app.extensions["preview_rate_limiter"] = RequestRateLimiter(
+            int(app.config["PREVIEW_RATE_MAX"]),
+            int(app.config["PREVIEW_RATE_WINDOW"]),
+        )
 
+    static_version = _compute_static_version(Path(app.static_folder or (PROJECT_ROOT / "frontend" / "static")))
+    app.extensions["static_version"] = static_version
+    app.extensions["static_gzip_cache"] = {}
+
+    def asset_url(filename: str) -> str:
+        return url_for("static", filename=filename, v=static_version)
+
+    cast(dict[str, Any], app.jinja_env.globals)["asset_url"] = asset_url
     cast(dict[str, Any], app.jinja_env.globals)["csrf_token"] = _csrf_token
     cast(dict[str, Any], app.jinja_env.globals)["login_required"] = bool(
         app.config["AUTH_ENABLED"] and app.config["REQUIRE_LOGIN"]
@@ -430,13 +522,18 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
             return None
 
         ensure_database_initialized()
-        if endpoint != "static":
+        if endpoint.startswith("admin.") or endpoint in _TEMPLATE_REFRESH_ENDPOINTS:
             refresh_custom_templates_if_changed()
         return None
 
     @app.after_request
     def add_security_headers(response):
-        if request.endpoint != "static":
+        if request.endpoint == "static":
+            if "v" in request.args:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+        else:
             response.headers["Cache-Control"] = "private, no-store, max-age=0"
             response.headers["Pragma"] = "no-cache"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -456,7 +553,9 @@ def create_app(config: Mapping[str, Any] | None = None) -> Flask:
         )
         if request.is_secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        _compress_response_if_beneficial(response)
+        _compress_response_if_beneficial(
+            response, app.extensions.get("static_gzip_cache")
+        )
         return response
 
     @app.errorhandler(RequestValidationError)

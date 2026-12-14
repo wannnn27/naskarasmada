@@ -25,34 +25,32 @@ def store_generated_document(
     archive_table = db._table("arsip_surat", postgres)
     digest = hashlib.sha256(content).hexdigest()
     created_at = _now().isoformat(timespec="seconds")
-    conn = db._connect_db(database)
-    try:
-        db._begin_write(conn, postgres)
-        status_row = conn.execute(
-            db._sql(f"SELECT status FROM {history_table} WHERE id = ?", postgres),
-            (record_id,),
-        ).fetchone()
-        if status_row is None or status_row["status"] != "generated":
-            raise RequestValidationError(
-                "Hanya surat yang berhasil dibuat dapat disimpan ke arsip",
-                {"status": "surat belum berstatus generated"},
-                409,
+    with db.acquire_connection(database) as conn:
+        try:
+            db._begin_write(conn, postgres)
+            status_row = conn.execute(
+                db._sql(f"SELECT status FROM {history_table} WHERE id = ?", postgres),
+                (record_id,),
+            ).fetchone()
+            if status_row is None or status_row["status"] != "generated":
+                raise RequestValidationError(
+                    "Hanya surat yang berhasil dibuat dapat disimpan ke arsip",
+                    {"status": "surat belum berstatus generated"},
+                    409,
+                )
+            conn.execute(
+                db._sql(
+                    f"""INSERT INTO {archive_table}
+                        (riwayat_id, filename, mimetype, content, sha256, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (riwayat_id) DO NOTHING""",
+                    postgres,
+                ),
+                (record_id, filename, mimetype, content, digest, created_at),
             )
-        conn.execute(
-            db._sql(
-                f"""INSERT INTO {archive_table}
-                    (riwayat_id, filename, mimetype, content, sha256, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (riwayat_id) DO NOTHING""",
-                postgres,
-            ),
-            (record_id, filename, mimetype, content, digest, created_at),
-        )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def load_document(record_id: int) -> dict[str, Any] | None:
@@ -61,8 +59,7 @@ def load_document(record_id: int) -> dict[str, Any] | None:
     database = current_app.config["DATABASE"]
     postgres = db._is_postgres(database)
     archive_table = db._table("arsip_surat", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         row = conn.execute(
             db._sql(
                 f"SELECT filename, mimetype, content, sha256 FROM {archive_table} WHERE riwayat_id = ?",
@@ -70,8 +67,6 @@ def load_document(record_id: int) -> dict[str, Any] | None:
             ),
             (record_id,),
         ).fetchone()
-    finally:
-        conn.close()
     if row is None:
         return None
     document = dict(row)

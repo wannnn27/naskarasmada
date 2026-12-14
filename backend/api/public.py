@@ -26,7 +26,6 @@ from backend.services.master_data_service import (
     list_kode_arsip_records,
     search_person_records,
 )
-from backend.services.pdf_rendering import render_pdf_from_docx
 from backend.utils import _normalize_text, _now
 
 public_bp = Blueprint("public", __name__)
@@ -68,6 +67,11 @@ def index():
 
 @public_bp.get("/api/search")
 def api_search():
+    search_limiter = current_app.extensions.get("search_rate_limiter")
+    if search_limiter is not None and not search_limiter.allow(
+        request.remote_addr or "unknown"
+    ):
+        return _json_error("Terlalu banyak permintaan pencarian. Coba lagi sebentar.", 429)
     kategori = _request_value(request.args, "kategori", "guru")
     if kategori not in {"guru", "murid"}:
         return _json_error("Kategori pencarian tidak valid", 400, {"kategori": "guru atau murid"})
@@ -110,6 +114,11 @@ def api_fields(jenis: str):
 
 @public_bp.post("/api/preview_render")
 def api_preview_render():
+    preview_limiter = current_app.extensions.get("preview_rate_limiter")
+    if preview_limiter is not None and not preview_limiter.allow(
+        request.remote_addr or "unknown"
+    ):
+        return _json_error("Terlalu banyak permintaan pratinjau. Coba lagi sebentar.", 429)
     role = _current_role()
     validated = _validate_request(request.form, preview=True)
     info = _public_info(
@@ -155,7 +164,7 @@ def generate():
 
     render_limiter = current_app.extensions.get("render_rate_limiter")
     if render_limiter is not None and not render_limiter.allow(
-        str(request.remote_addr or "unknown")
+        request.remote_addr or "unknown"
     ):
         return _json_error(
             "Terlalu banyak permintaan pembuatan surat. Coba lagi beberapa saat lagi.",
@@ -188,7 +197,12 @@ def generate():
     should_mark = reservation["action"] != "generated"
     try:
         docx_buffer = app_module._render_letter(validated, reservation["number"])
-        buf = render_pdf_from_docx(docx_buffer) if output_format == "pdf" else docx_buffer
+        if output_format == "pdf":
+            from backend.services.pdf_rendering import render_pdf_from_docx
+
+            buf = render_pdf_from_docx(docx_buffer)
+        else:
+            buf = docx_buffer
     except Exception as exc:
         if should_mark:
             try:

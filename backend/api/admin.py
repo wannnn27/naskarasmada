@@ -97,9 +97,18 @@ def _render_templates_page(
     return render_template("admin/templates.html", **context), status
 
 
+_MAX_PG_BIGINT = 9_223_372_036_854_775_807
+_MAX_PAGE = 100_000
+
+
+def _ensure_valid_record_id(record_id: int) -> None:
+    if not 1 <= record_id <= _MAX_PG_BIGINT:
+        raise RequestValidationError("Riwayat surat tidak ditemukan", status_code=404)
+
+
 def _parse_page_param() -> int:
     try:
-        return max(1, int(request.args.get("page", "1")))
+        return min(_MAX_PAGE, max(1, int(request.args.get("page", "1"))))
     except ValueError:
         return 1
 
@@ -359,6 +368,7 @@ def archive():
 @admin_bp.get("/archive/<int:record_id>/download")
 @require_admin
 def archive_download(record_id: int):
+    _ensure_valid_record_id(record_id)
     document = load_document(record_id)
     if document is None:
         raise RequestValidationError(
@@ -371,6 +381,7 @@ def archive_download(record_id: int):
 
 @admin_bp.get("/history/<int:record_id>")
 def history_detail(record_id: int):
+    _ensure_valid_record_id(record_id)
     item = load_history_detail(record_id)
     if item is None:
         raise RequestValidationError("Riwayat surat tidak ditemukan", status_code=404)
@@ -421,6 +432,7 @@ def _extract_history_return_args() -> dict[str, Any]:
 @admin_bp.post("/history/<int:record_id>/cancel")
 @require_admin
 def history_cancel(record_id: int):
+    _ensure_valid_record_id(record_id)
     return_to_detail = request.form.get("return_to") == "detail"
     return_args = {} if return_to_detail else _extract_history_return_args()
 
@@ -507,7 +519,7 @@ def api_list_history():
         per_page = int(request.args.get("per_page", "25"))
     except ValueError:
         return _json_error("Paginasi riwayat tidak valid", 400)
-    if page < 1 or not 1 <= per_page <= 100:
+    if not 1 <= page <= _MAX_PAGE or not 1 <= per_page <= 100:
         return _json_error("Paginasi riwayat di luar batas", 400)
     return jsonify(load_history_page(page, per_page, request.args))
 
@@ -520,6 +532,7 @@ def api_export_history():
 @admin_bp.post("/api/history/<int:record_id>/cancel")
 @require_admin
 def api_cancel_history(record_id: int):
+    _ensure_valid_record_id(record_id)
     data = request.get_json(silent=True) if request.is_json else request.form
     if not isinstance(data, Mapping):
         raise RequestValidationError("Isi permintaan harus berupa object JSON", status_code=400)

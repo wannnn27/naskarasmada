@@ -106,8 +106,7 @@ def load_history_page(
     database = current_app.config["DATABASE"]
     postgres = db._is_postgres(database)
     history_table = db._table("riwayat_surat", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         count_row = conn.execute(
             db._sql(f"SELECT COUNT(*) AS total FROM {history_table}{where_sql}", postgres),
             params,
@@ -118,18 +117,19 @@ def load_history_page(
         pages = (total + per_page - 1) // per_page
         if clamp_page:
             page = min(page, max(pages, 1))
-        rows = conn.execute(
-            db._sql(
-                f"""SELECT id, created_at, updated_at, jenis_surat, jenis_key, nomor_surat,
-                           nama_pemohon, id_pemohon, kategori, keperluan, status, request_id,
-                           created_by, created_by_role, cancelled_at, cancelled_by, cancel_reason
-                    FROM {history_table}{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?""",
-                postgres,
-            ),
-            [*params, per_page, (page - 1) * per_page],
-        ).fetchall()
-    finally:
-        conn.close()
+        if total == 0 or page > pages:
+            rows = []
+        else:
+            rows = conn.execute(
+                db._sql(
+                    f"""SELECT id, created_at, updated_at, jenis_surat, jenis_key, nomor_surat,
+                               nama_pemohon, id_pemohon, kategori, keperluan, status, request_id,
+                               created_by, created_by_role, cancelled_at, cancelled_by, cancel_reason
+                        FROM {history_table}{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?""",
+                    postgres,
+                ),
+                [*params, per_page, (page - 1) * per_page],
+            ).fetchall()
     return {
         "items": [dict(row) for row in rows],
         "page": page,
@@ -145,8 +145,7 @@ def load_history_detail(record_id: int) -> dict[str, Any] | None:
     database = current_app.config["DATABASE"]
     postgres = db._is_postgres(database)
     history_table = db._table("riwayat_surat", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         row = conn.execute(
             db._sql(
                 f"SELECT id, created_at, updated_at, jenis_surat, nomor_surat, nama_pemohon, "
@@ -156,8 +155,6 @@ def load_history_detail(record_id: int) -> dict[str, Any] | None:
             ),
             (record_id,),
         ).fetchone()
-    finally:
-        conn.close()
     if row is None:
         return None
     item = dict(row)
@@ -197,8 +194,7 @@ def load_admin_overview() -> dict[str, Any]:
     month_start = _now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     next_month_start = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
     previous_month_start = (month_start - timedelta(days=1)).replace(day=1)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         status_rows = conn.execute(
             f"SELECT status, COUNT(*) AS total FROM {history_table} GROUP BY status"
         ).fetchall()
@@ -243,8 +239,6 @@ def load_admin_overview() -> dict[str, Any]:
             ORDER BY id DESC LIMIT 8
             """
         ).fetchall()
-    finally:
-        conn.close()
 
     status_counts = {
         "rendering": 0,
@@ -332,8 +326,7 @@ def load_archive_file_formats(record_ids: list[int]) -> dict[int, str]:
     postgres = db._is_postgres(database)
     archive_table = db._table("arsip_surat", postgres)
     placeholders = ",".join("?" for _ in record_ids)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         rows = conn.execute(
             db._sql(
                 f"SELECT riwayat_id, mimetype FROM {archive_table} WHERE riwayat_id IN ({placeholders})",
@@ -346,8 +339,6 @@ def load_archive_file_formats(record_ids: list[int]) -> dict[int, str]:
             mime = str(row["mimetype"] or "").casefold()
             formats[int(row["riwayat_id"])] = "PDF" if "pdf" in mime else "DOCX"
         return formats
-    finally:
-        conn.close()
 
 
 def load_archive_file_ids(record_ids: list[int]) -> set[int]:
@@ -365,18 +356,15 @@ def load_history_export(
     database = current_app.config["DATABASE"]
     postgres = db._is_postgres(database)
     history_table = db._table("riwayat_surat", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         rows = conn.execute(
             db._sql(
                 f"""SELECT created_at, nomor_surat, jenis_surat, status, nama_pemohon,
                            id_pemohon, kategori, keperluan, created_by, created_by_role,
                            cancelled_at, cancelled_by, cancel_reason
-                    FROM {history_table}{where_sql} ORDER BY id DESC""",
+                    FROM {history_table}{where_sql} ORDER BY id DESC LIMIT 25000""",
                 postgres,
             ),
             params,
         ).fetchall()
         return [dict(row) for row in rows]
-    finally:
-        conn.close()

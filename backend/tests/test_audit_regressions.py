@@ -364,3 +364,184 @@ class RepositoryMetadataTests(unittest.TestCase):
             f"Tracked submodules require matching path and URL in .gitmodules: {unmapped}",
         )
 
+
+class HardeningAndPerformanceTests(unittest.TestCase):
+    setUp = workflow.TUWorkflowTests.setUp
+    login = workflow.TUWorkflowTests.login
+    form = workflow.TUWorkflowTests.form
+    generate = workflow.TUWorkflowTests.generate
+
+    def test_public_homepage_hides_kode_arsip_modal_body_and_defers_scripts(self):
+        import esurat
+
+        config = dict(self.app.config)
+        config["REQUIRE_LOGIN"] = False
+        public_app = esurat.create_app(config)
+        html = public_app.test_client().get("/").get_data(as_text=True)
+        self.assertNotIn("searchKodeArsipInput", html)
+        self.assertNotIn("kodeArsipList", html)
+        self.assertIn("app.js?v=", html)
+        self.assertIn(" defer></script>", html)
+
+    def test_static_assets_use_immutable_cache_and_gzip_when_versioned(self):
+        version = self.app.extensions["static_version"]
+        response = self.client.get(
+            f"/static/css/tokens.css?v={version}",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("immutable", response.headers["Cache-Control"])
+        self.assertEqual(response.headers.get("Content-Encoding"), "gzip")
+
+    def test_dashboard_uses_data_attributes_instead_of_inline_style_attributes(self):
+        self.login()
+        self.assertEqual(self.generate().status_code, 200)
+        dashboard_html = self.client.get("/admin").get_data(as_text=True)
+        self.assertIn('data-rate="', dashboard_html)
+        self.assertNotIn('style="--rate:', dashboard_html)
+        self.assertNotIn('style="height:', dashboard_html)
+
+    def test_uppercase_rels_and_zip_traversal_are_rejected(self):
+        from backend.tests.test_audit_regressions import AuditRegressionTests
+
+        base_docx = AuditRegressionTests.template(self)
+        buf_rels = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(base_docx)) as src, zipfile.ZipFile(buf_rels, "w") as dst:
+            for item in src.infolist():
+                dst.writestr(item, src.read(item.filename))
+            dst.writestr(
+                "word/_rels/EXTRA.RELS",
+                b'<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId9" Type="x" Target="https://evil.example" TargetMode="External"/></Relationships>',
+            )
+        with self.assertRaises(RequestValidationError):
+            validate_custom_template(
+                {
+                    "key": "uji_rels",
+                    "label": "Uji",
+                    "description": "Uji",
+                    "category": "guru",
+                    "person_mode": "single",
+                    "default_code": "800.1.11",
+                    "signer": "kepsek",
+                },
+                buf_rels.getvalue(),
+                {"800.1.11"},
+            )
+
+        buf_trav = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(base_docx)) as src, zipfile.ZipFile(buf_trav, "w") as dst:
+            for item in src.infolist():
+                dst.writestr(item, src.read(item.filename))
+            dst.writestr("../escape.txt", b"bad")
+        with self.assertRaises(RequestValidationError):
+            validate_custom_template(
+                {
+                    "key": "uji_trav",
+                    "label": "Uji",
+                    "description": "Uji",
+                    "category": "guru",
+                    "person_mode": "single",
+                    "default_code": "800.1.11",
+                    "signer": "kepsek",
+                },
+                buf_trav.getvalue(),
+                {"800.1.11"},
+            )
+
+    def test_out_of_range_record_id_and_page_are_handled_cleanly(self):
+        self.login("admin-tu")
+        self.assertEqual(self.client.get("/admin/history/999999999999999999999").status_code, 404)
+        self.assertEqual(self.client.get("/admin/archive/0/download").status_code, 404)
+        self.assertEqual(self.client.get("/admin/api/history?page=99999999").status_code, 400)
+
+    def test_per_username_rate_limiter_blocks_distributed_bruteforce(self):
+        token = self.client.get("/api/csrf").get_json()["csrf_token"]
+        max_attempts = int(self.app.config["LOGIN_MAX_ATTEMPTS"])
+        for index in range(max_attempts * 3):
+            ip = f"198.51.100.{index + 1}"
+            resp = self.client.post(
+                "/admin/login",
+                data={"username": "admin-tu", "password": "wrong-password", "_csrf_token": token},
+                environ_base={"REMOTE_ADDR": ip},
+            )
+            self.assertEqual(resp.status_code, 401)
+        blocked = self.client.post(
+            "/admin/login",
+            data={"username": "admin-tu", "password": "wrong-password", "_csrf_token": token},
+            environ_base={"REMOTE_ADDR": "203.0.113.99"},
+        )
+        self.assertEqual(blocked.status_code, 429)
+
+    def test_database_url_fallback_env_vars_and_vercel_https_defaults(self):
+        import os
+
+        with patch.dict(
+            os.environ,
+            {
+                "VERCEL": "1",
+                "DATABASE_URL": "",
+                "POSTGRES_URL": ' "postgresql://user:pass@db.example/postgres?sslmode=require" ',
+            },
+            clear=False,
+        ):
+            resolved = application._resolve_database_url()
+            self.assertEqual(resolved, "postgresql://user:pass@db.example/postgres?sslmode=require")
+            self.assertTrue(application._env_bool("ESURAT_HTTPS", bool(os.getenv("VERCEL"))))
+
+    def test_postgres_pool_reuses_and_discards_broken_connections(self):
+        database.close_pg_pool()
+        created = []
+
+        def fake_connect(*_args, **_kwargs):
+            conn = MagicMock()
+            conn.closed = False
+            conn.broken = False
+            created.append(conn)
+            return conn
+
+        dsn = "postgresql://pool-test.invalid/postgres?sslmode=require"
+        with (
+            patch.object(database, "_connect_db", side_effect=fake_connect),
+            patch.object(database, "_DEFAULT_CONNECT_DB", side_effect=fake_connect),
+        ):
+            # Re-bind _DEFAULT_CONNECT_DB identity so pooling activates in unit test.
+            original_default = database._DEFAULT_CONNECT_DB
+            database._DEFAULT_CONNECT_DB = database._connect_db
+            try:
+                with database.acquire_connection(dsn) as conn1:
+                    self.assertIs(conn1, created[0])
+                with database.acquire_connection(dsn) as conn2:
+                    self.assertIs(conn2, conn1)
+                    conn2.broken = True
+                with database.acquire_connection(dsn) as conn3:
+                    self.assertEqual(len(created), 2)
+                    self.assertIs(conn3, created[1])
+            finally:
+                database._DEFAULT_CONNECT_DB = original_default
+                database.close_pg_pool(dsn)
+
+    def test_vercel_degraded_fallback_app_returns_503_without_leaking_secrets(self):
+        import os
+        import runpy
+
+        app_path = Path(__file__).resolve().parents[2] / "app.py"
+        with patch.dict(
+            os.environ,
+            {
+                "VERCEL": "1",
+                "DATABASE_URL": "",
+                "POSTGRES_URL": "",
+                "SUPABASE_DB_URL": "",
+                "POSTGRES_URL_NON_POOLING": "",
+            },
+            clear=False,
+        ):
+            namespace = runpy.run_path(str(app_path))
+            client = namespace["app"].test_client()
+            health = client.get("/healthz")
+            self.assertEqual(health.status_code, 503)
+            self.assertEqual(health.get_json()["status"], "degraded")
+            page = client.get("/")
+            self.assertEqual(page.status_code, 503)
+            self.assertNotIn("DATABASE_URL", page.get_data(as_text=True))
+

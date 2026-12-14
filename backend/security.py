@@ -14,6 +14,7 @@ from collections import defaultdict, deque
 from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Mapping
+from urllib.parse import urlsplit
 
 from flask import current_app, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -114,8 +115,16 @@ def safe_next_path(raw_next: str | None, fallback: str | None = None) -> str:
         not target.startswith("/")
         or target.startswith("//")
         or "\\" in target
-        or any(ord(char) < 32 for char in target)
-        or target.split("?", 1)[0] == "/admin/login"
+        or any(ord(char) < 32 or ord(char) == 127 for char in target)
+    ):
+        return default_target
+    parsed = urlsplit(target)
+    if (
+        parsed.scheme
+        or parsed.netloc
+        or not parsed.path.startswith("/")
+        or parsed.path.startswith("//")
+        or parsed.path == "/admin/login"
     ):
         return default_target
     return target
@@ -330,6 +339,8 @@ class LoginRateLimiter:
     def record_failure(self, key: str) -> None:
         now_monotonic = time.monotonic()
         with self._lock:
+            if key not in self._attempts and len(self._attempts) >= self.max_keys:
+                self._prune(now_monotonic)
             self._attempts[key].append(now_monotonic)
 
     def clear(self, key: str) -> None:

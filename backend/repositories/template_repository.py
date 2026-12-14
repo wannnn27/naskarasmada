@@ -16,16 +16,13 @@ from ..utils import _now
 def load_custom_templates(database: Path | str) -> dict[str, dict[str, Any]]:
     postgres = db._is_postgres(database)
     table = db._table("custom_templates", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         rows = conn.execute(
             f"SELECT key, label, description, category, default_code, signer, "
             f"person_mode, max_people, fields_json, "
             f"filename, content, sha256 FROM {table} WHERE active = "
             + ("TRUE" if postgres else "1")
         ).fetchall()
-    finally:
-        conn.close()
     templates: dict[str, dict[str, Any]] = {}
     for row in rows:
         fields = row["fields_json"]
@@ -55,8 +52,7 @@ def load_inactive_custom_templates(database: Path | str) -> list[dict[str, Any]]
 
     postgres = db._is_postgres(database)
     table = db._table("custom_templates", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         rows = conn.execute(
             f"SELECT key, label, description, category, default_code, signer, "
             f"person_mode, max_people, filename, updated_at, created_by "
@@ -64,8 +60,6 @@ def load_inactive_custom_templates(database: Path | str) -> list[dict[str, Any]]
             + ("FALSE" if postgres else "0")
             + " ORDER BY updated_at DESC, key"
         ).fetchall()
-    finally:
-        conn.close()
     return [
         {
             "key": str(row["key"]),
@@ -89,8 +83,7 @@ def load_custom_template_blob(database: Path | str, key: str) -> dict[str, Any] 
 
     postgres = db._is_postgres(database)
     table = db._table("custom_templates", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         row = conn.execute(
             db._sql(
                 f"SELECT key, filename, content FROM {table} WHERE key = ?",
@@ -98,8 +91,6 @@ def load_custom_template_blob(database: Path | str, key: str) -> dict[str, Any] 
             ),
             (key,),
         ).fetchone()
-    finally:
-        conn.close()
     if row is None:
         return None
     return {
@@ -142,8 +133,7 @@ def load_custom_templates_fingerprint(database: Path | str) -> str:
 
     postgres = db._is_postgres(database)
     table = db._table("custom_templates", postgres)
-    conn = db._connect_db(database)
-    try:
+    with db.acquire_connection(database) as conn:
         rows = conn.execute(
             db._sql(
                 f"SELECT key, label, description, category, default_code, signer, "
@@ -152,8 +142,6 @@ def load_custom_templates_fingerprint(database: Path | str) -> str:
                 postgres,
             )
         ).fetchall()
-    finally:
-        conn.close()
     templates: dict[str, dict[str, Any]] = {}
     for row in rows:
         fields = row["fields_json"]
@@ -224,16 +212,14 @@ def save_custom_template(database: Path | str, template: Mapping[str, Any]) -> N
             updated_at = EXCLUDED.updated_at,
             created_by = EXCLUDED.created_by
     """
-    conn = db._connect_db(database)
-    try:
-        db._begin_write(conn, postgres)
-        conn.execute(db._sql(query, postgres), values)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    with db.acquire_connection(database) as conn:
+        try:
+            db._begin_write(conn, postgres)
+            conn.execute(db._sql(query, postgres), values)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def _set_custom_template_active(database: Path | str, key: str, *, active: bool) -> bool:
@@ -242,27 +228,25 @@ def _set_custom_template_active(database: Path | str, key: str, *, active: bool)
         raise RequestValidationError("Akses admin diperlukan", {"role": "admin diperlukan"}, 403)
     postgres = db._is_postgres(database)
     table = db._table("custom_templates", postgres)
-    conn = db._connect_db(database)
-    try:
-        db._begin_write(conn, postgres)
-        target_state = ("TRUE" if postgres else "1") if active else ("FALSE" if postgres else "0")
-        previous_state = ("FALSE" if postgres else "0") if active else ("TRUE" if postgres else "1")
-        cursor = conn.execute(
-            db._sql(
-                f"UPDATE {table} SET active = {target_state}, updated_at = ? "
-                f"WHERE key = ? AND active = {previous_state}",
-                postgres,
-            ),
-            (_now().isoformat(timespec="seconds"), key),
-        )
-        changed = cursor.rowcount > 0
-        conn.commit()
-        return changed
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    with db.acquire_connection(database) as conn:
+        try:
+            db._begin_write(conn, postgres)
+            target_state = ("TRUE" if postgres else "1") if active else ("FALSE" if postgres else "0")
+            previous_state = ("FALSE" if postgres else "0") if active else ("TRUE" if postgres else "1")
+            cursor = conn.execute(
+                db._sql(
+                    f"UPDATE {table} SET active = {target_state}, updated_at = ? "
+                    f"WHERE key = ? AND active = {previous_state}",
+                    postgres,
+                ),
+                (_now().isoformat(timespec="seconds"), key),
+            )
+            changed = cursor.rowcount > 0
+            conn.commit()
+            return changed
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def delete_custom_template(database: Path | str, key: str) -> bool:

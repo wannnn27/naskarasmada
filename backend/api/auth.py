@@ -82,12 +82,19 @@ def admin_login():
     raw_password = data.get("password", "")
     password = "" if raw_password is None else str(raw_password)
     client_ip = request.remote_addr or "unknown"
-    attempt_key = f"{client_ip}|{username[:80].casefold()}"
+    norm_user = username[:80].casefold()
+    attempt_key = f"{client_ip}|{norm_user}"
     ip_attempt_key = f"{client_ip}|*"
+    user_attempt_key = f"*|{norm_user}" if norm_user else ""
     rate_limiter: LoginRateLimiter = current_app.extensions["login_rate_limiter"]
     ip_rate_limiter: LoginRateLimiter = current_app.extensions["login_ip_rate_limiter"]
+    user_rate_limiter: LoginRateLimiter | None = current_app.extensions.get("login_user_rate_limiter")
 
-    if rate_limiter.is_limited(attempt_key) or ip_rate_limiter.is_limited(ip_attempt_key):
+    if (
+        rate_limiter.is_limited(attempt_key)
+        or ip_rate_limiter.is_limited(ip_attempt_key)
+        or (user_rate_limiter is not None and user_attempt_key and user_rate_limiter.is_limited(user_attempt_key))
+    ):
         message = "Terlalu banyak percobaan login. Tunggu sebelum mencoba kembali."
         if request.is_json:
             return _json_error(message, 429)
@@ -115,6 +122,8 @@ def admin_login():
     if user is None or not _password_matches(user, password):
         rate_limiter.record_failure(attempt_key)
         ip_rate_limiter.record_failure(ip_attempt_key)
+        if user_rate_limiter is not None and user_attempt_key:
+            user_rate_limiter.record_failure(user_attempt_key)
         if request.is_json:
             return _json_error("Username atau password salah", 401)
         return (
@@ -130,6 +139,8 @@ def admin_login():
 
     rate_limiter.clear(attempt_key)
     ip_rate_limiter.clear(ip_attempt_key)
+    if user_rate_limiter is not None and user_attempt_key:
+        user_rate_limiter.clear(user_attempt_key)
     session.clear()
     session.permanent = True
     session["authenticated"] = True

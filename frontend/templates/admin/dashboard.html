@@ -113,17 +113,17 @@
             <div class="dash-bar-group" title="{{ day.full_label }}: {{ day.generated }} dibuat, {{ day.cancelled }} dibatalkan">
               <div class="dash-bar-stack">
                 {% if day.generated %}
-                  <span class="dash-bar generated" style="height: {{ (day.generated * 100 / overview.activity_max) | round(1) }}%"></span>
+                  <span class="dash-bar generated" data-bar-height="{{ (day.generated * 100 / overview.activity_max) | round(1) }}"></span>
                 {% endif %}
                 {% if day.cancelled %}
-                  <span class="dash-bar cancelled" style="height: {{ (day.cancelled * 100 / overview.activity_max) | round(1) }}%"></span>
+                  <span class="dash-bar cancelled" data-bar-height="{{ (day.cancelled * 100 / overview.activity_max) | round(1) }}"></span>
                 {% endif %}
               </div>
             </div>
           {% endfor %}
         </div>
       </div>
-      <div class="dash-chart-x" style="grid-template-columns: repeat({{ overview.activity_window_days }}, minmax(0, 1fr))" aria-hidden="true">
+      <div class="dash-chart-x" data-columns="{{ overview.activity_window_days }}" aria-hidden="true">
         {% for day in overview.activity %}
           <span>{% if loop.index0 % 5 == 0 %}{{ day.label }}{% endif %}</span>
         {% endfor %}
@@ -145,7 +145,7 @@
       </header>
 
       <div class="dash-gauge-wrap">
-        <div class="dash-gauge" style="--rate: {{ overview.success_rate }}"></div>
+        <div class="dash-gauge" data-rate="{{ overview.success_rate }}"></div>
         <div class="dash-gauge-label">
           <strong>{{ overview.success_rate }}%</strong>
           <span>Berhasil</span>

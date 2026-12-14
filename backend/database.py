@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
+import time
+from collections import deque
+from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Generator, cast
 
 from typing_extensions import LiteralString
 
@@ -35,7 +39,9 @@ __all__ = [
     "_reserve_letter",
     "_sql",
     "_table",
+    "acquire_connection",
     "activate_custom_template",
+    "close_pg_pool",
     "custom_templates_fingerprint",
     "delete_custom_template",
     "init_db",
@@ -103,6 +109,104 @@ def _connect_db(
     conn.execute("PRAGMA cache_size = -20000")
     conn.execute("PRAGMA temp_store = MEMORY")
     return conn
+
+
+_DEFAULT_CONNECT_DB = _connect_db
+_PG_POOL_LOCK = threading.Lock()
+_PG_POOL: dict[str, deque[tuple[Any, float]]] = {}
+_PG_POOL_MAX_PER_DSN = 4
+_PG_POOL_MAX_IDLE_SECONDS = 240.0
+_PG_PING_AFTER_IDLE_SECONDS = 30.0
+
+
+def _close_quietly(conn: Any) -> None:
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def close_pg_pool(dsn: str | None = None) -> None:
+    """Tutup koneksi PostgreSQL menganggur di pool (seluruhnya atau per DSN)."""
+
+    with _PG_POOL_LOCK:
+        if dsn is None:
+            queues = list(_PG_POOL.values())
+            _PG_POOL.clear()
+        else:
+            queue = _PG_POOL.pop(dsn, None)
+            queues = [queue] if queue is not None else []
+    for queue in queues:
+        for conn, _ in queue:
+            _close_quietly(conn)
+
+
+def _borrow_pg_connection(dsn: str) -> Any:
+    now = time.monotonic()
+    while True:
+        candidate: tuple[Any, float] | None = None
+        with _PG_POOL_LOCK:
+            queue = _PG_POOL.get(dsn)
+            if queue:
+                candidate = queue.pop()
+        if candidate is None:
+            return _connect_db(dsn)
+        conn, last_used = candidate
+        if (
+            getattr(conn, "closed", False)
+            or getattr(conn, "broken", False)
+            or now - last_used > _PG_POOL_MAX_IDLE_SECONDS
+        ):
+            _close_quietly(conn)
+            continue
+        if now - last_used > _PG_PING_AFTER_IDLE_SECONDS:
+            try:
+                conn.execute("SELECT 1").fetchone()
+                conn.rollback()
+            except Exception:
+                _close_quietly(conn)
+                continue
+        return conn
+
+
+def _return_pg_connection(dsn: str, conn: Any) -> None:
+    if getattr(conn, "closed", False) or getattr(conn, "broken", False):
+        _close_quietly(conn)
+        return
+    try:
+        conn.rollback()
+    except Exception:
+        _close_quietly(conn)
+        return
+    evicted: Any = None
+    with _PG_POOL_LOCK:
+        queue = _PG_POOL.setdefault(dsn, deque())
+        if len(queue) >= _PG_POOL_MAX_PER_DSN:
+            evicted = queue.popleft()[0]
+        queue.append((conn, time.monotonic()))
+    if evicted is not None:
+        _close_quietly(evicted)
+
+
+@contextmanager
+def acquire_connection(db_path: Path | str) -> Generator[Any, None, None]:
+    """Pinjam koneksi dari pool PostgreSQL atau buka koneksi SQLite/mock secara aman."""
+
+    use_pool = _is_postgres(db_path) and _connect_db is _DEFAULT_CONNECT_DB
+    if not use_pool:
+        conn = _connect_db(db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+        return
+
+    dsn = str(db_path)
+    conn = _borrow_pg_connection(dsn)
+    try:
+        yield conn
+    finally:
+        _return_pg_connection(dsn, conn)
 
 
 def _begin_write(conn, postgres: bool) -> None:
@@ -515,8 +619,7 @@ def verify_postgres_runtime(database_url: str) -> None:
 
     if not _is_postgres(database_url):
         raise ValueError("Verifikasi runtime PostgreSQL memerlukan DATABASE_URL PostgreSQL")
-    conn = _connect_db(database_url)
-    try:
+    with acquire_connection(database_url) as conn:
         # SELECT tanpa baris memverifikasi keberadaan tabel, kolom penting, schema
         # usage, dan privilege runtime. DDL tetap menjadi tanggung jawab migrasi.
         conn.execute(
@@ -537,18 +640,13 @@ def verify_postgres_runtime(database_url: str) -> None:
             f"SELECT key, person_mode, max_people, fields_json, content "
             f"FROM {_table('custom_templates', True)} LIMIT 0"
         ).fetchall()
-    finally:
-        conn.close()
 
 
 def load_master_records(database_url: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    conn = _connect_db(database_url)
-    try:
+    with acquire_connection(database_url) as conn:
         rows = conn.execute(
             f"SELECT kind, payload FROM {_table('master_data', True)}"
         ).fetchall()
-    finally:
-        conn.close()
     values = {row["kind"]: row["payload"] for row in rows}
     missing = {"guru", "murid", "kode_arsip"} - set(values)
     if missing:

@@ -7,7 +7,6 @@ import zipfile
 from pathlib import Path
 from typing import Any, Mapping
 
-from docxtpl import DocxTemplate
 from flask import current_app
 from jinja2 import StrictUndefined
 from jinja2.sandbox import SandboxedEnvironment
@@ -34,6 +33,8 @@ def _check_rendered_docx(buf: io.BytesIO) -> None:
 
 
 def _render_letter(validated: Mapping[str, Any], number: str) -> io.BytesIO:
+    from docxtpl import DocxTemplate
+
     info = validated["info"]
     template_path = Path(current_app.config["TEMPLATE_DIR"]) / str(info["template"])
     context = dict(validated["context"])

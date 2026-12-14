@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Blueprint, current_app, jsonify, send_file
 
 from backend.config import PROJECT_ROOT
-from backend.database import DATABASE_ERRORS, _connect_db
+from backend.database import DATABASE_ERRORS, acquire_connection
 
 system_bp = Blueprint("system", __name__)
 
@@ -31,11 +31,8 @@ def robots_txt():
 def healthz():
     problems: list[str] = []
     try:
-        conn = _connect_db(current_app.config["DATABASE"])
-        try:
+        with acquire_connection(current_app.config["DATABASE"]) as conn:
             conn.execute("SELECT 1").fetchone()
-        finally:
-            conn.close()
     except DATABASE_ERRORS:
         problems.append("database")
     letter_registry = current_app.extensions["letter_registry"]

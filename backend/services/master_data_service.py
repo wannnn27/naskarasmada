@@ -9,7 +9,6 @@ import zipfile
 from pathlib import Path
 from typing import Any, Mapping
 
-from docxtpl import DocxTemplate
 from flask import Flask
 
 from ..config import ARCHIVE_CODE_RE
@@ -128,6 +127,28 @@ def validate_master_data(
             f"Kode arsip default tidak ada di master: {', '.join(missing_codes)}"
         )
 
+    guru_search_index = [
+        (
+            f"{record['nama']} {record['nip']}".casefold(),
+            public_person_payload(record, "guru"),
+        )
+        for record in guru
+    ]
+    murid_search_index = [
+        (
+            f"{record['nama']} {record['nis']} {record['nisn']}".casefold(),
+            public_person_payload(record, "murid"),
+        )
+        for record in murid
+    ]
+    kode_search_index = [
+        (
+            f"{record['kode']} {record['keterangan']}".casefold(),
+            {"kode": record["kode"], "keterangan": record["keterangan"]},
+        )
+        for record in kode_arsip
+    ]
+
     return {
         "guru": guru,
         "murid": murid,
@@ -136,6 +157,9 @@ def validate_master_data(
         "murid_by_nis": murid_by_nis,
         "murid_by_nisn": murid_by_nisn,
         "kode_by_value": kode_by_value,
+        "guru_search_index": guru_search_index,
+        "murid_search_index": murid_search_index,
+        "kode_search_index": kode_search_index,
         "kepsek": kepsek,
     }
 
@@ -170,6 +194,8 @@ def _load_master_state(app: Flask) -> dict[str, Any]:
 
 
 def _validate_templates(template_dir: Path) -> dict[str, str]:
+    from docxtpl import DocxTemplate
+
     hashes: dict[str, str] = {}
     for jenis, info in JENIS_SURAT.items():
         path = (template_dir / str(info["template"])).resolve()
@@ -244,8 +270,17 @@ def search_person_records(
     needle = query.casefold()
     if len(needle) < 2:
         return []
-    source = state["guru"] if kategori == "guru" else state["murid"]
+    index_key = "guru_search_index" if kategori == "guru" else "murid_search_index"
+    indexed = state.get(index_key)
     results: list[dict[str, str]] = []
+    if indexed is not None:
+        for haystack, payload in indexed:
+            if needle in haystack:
+                results.append(payload)
+                if len(results) >= limit:
+                    break
+        return results
+    source = state["guru"] if kategori == "guru" else state["murid"]
     for record in source:
         identifiers = record["nip"] if kategori == "guru" else f"{record['nis']} {record['nisn']}"
         haystack = f"{record['nama']} {identifiers}".casefold()
@@ -290,7 +325,15 @@ def list_kode_arsip_records(
     state: Mapping[str, Any], query: str = "", *, limit: int = 30
 ) -> list[dict[str, str]]:
     needle = query.casefold()
+    indexed = state.get("kode_search_index")
     results: list[dict[str, str]] = []
+    if indexed is not None:
+        for haystack, payload in indexed:
+            if not needle or needle in haystack:
+                results.append(payload)
+                if len(results) >= limit:
+                    break
+        return results
     for record in state["kode_arsip"]:
         if not needle or needle in f"{record['kode']} {record['keterangan']}".casefold():
             results.append({"kode": record["kode"], "keterangan": record["keterangan"]})

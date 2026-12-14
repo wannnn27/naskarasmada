@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>SIPENA - Persuratan Resmi SMAN 2 Wonosari</title>
-  <link rel="icon" type="image/png" href="{{ url_for('static', filename='smada.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/fontawesome.min.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/solid.min.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/regular.min.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/public.css') }}">
+  <link rel="icon" type="image/png" href="{{ asset_url('smada.png') }}">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ asset_url('vendor/fontawesome/webfonts/fa-solid-900.woff2') }}">
+  <link rel="stylesheet" href="{{ asset_url('vendor/fontawesome/css/fontawesome.min.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('vendor/fontawesome/css/solid.min.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('vendor/fontawesome/css/regular.min.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ asset_url('css/public.css') }}">
 </head>
 <body>
 
@@ -335,7 +336,6 @@
         <h3 id="modalKodeArsipTitle"><i class="fa-solid fa-bookmark"></i> Kode Klasifikasi Arsip Surat SMAN 2 Wonosari</h3>
         <button type="button" class="modal-close-btn" id="closeKodeArsipModalBtn" aria-label="Tutup direktori kode arsip">&times;</button>
       </div>
-      {% endif %}
       <div class="modal-body">
         <div class="modal-search-row">
           <label class="sr-only" for="searchKodeArsipInput">Cari kode klasifikasi arsip</label>
@@ -346,6 +346,7 @@
       </div>
     </div>
   </div>
+  {% endif %}
 
   <div id="previewModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="summaryModalTitle" aria-describedby="summaryModalDescription" hidden>
     <div class="modal-content" tabindex="-1">
@@ -408,7 +409,7 @@
     {{ jenis_surat | tojson | safe }}
   </script>
 
-  <script src="{{ url_for('static', filename='session.js') }}"></script>
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ asset_url('session.js') }}" defer></script>
+  <script src="{{ asset_url('app.js') }}" defer></script>
 </body>
 </html>
