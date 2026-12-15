@@ -12,6 +12,7 @@ PostgreSQL) di lingkungan produksi dengan HTTPS, serta prosedur backup/restore.
 | PostgreSQL 14+ | Database utama | Wajib persisten; migrasi via Prisma Migrate |
 | `STORAGE_ROOT` | Penyimpanan privat DOCX/PDF/template | Harus di luar direktori publik web, persisten, backup terpisah |
 | LibreOffice (opsional) | Konversi DOCX → PDF | Tanpa ini PDF mengembalikan HTTP 503 dengan pesan jelas |
+| Neon (opsional) | Postgres terkelola, Neon Auth, AI Gateway, Functions, Realtime | Dikonfigurasi lewat `neon.ts` dan variabel `NEON_*`; API tetap memakai Prisma |
 
 ## 2. Environment produksi
 
@@ -63,6 +64,72 @@ Catatan:
   web server.
 - Jangan pernah memakai secret contoh di atas.
 
+### 2.1 Integrasi Neon (opsional)
+
+Konfigurasi infrastruktur Neon berada di `neon.ts` (branch `production`, layanan
+`auth`, `aiGateway`, `functions.hello`, dan preview `realtime`). CLI Neon mengisi
+variabel lingkungan dari project tanpa perlu menempelkan secret ke repo:
+
+```bash
+npm i -g neon@latest
+neon login
+# Sekali saja untuk menautkan project/org/branch dan menulis neon.ts:
+neon init -y --org-id <org-id> --project-id <project-id> \
+  --branch production --services postgres,auth,ai-gateway,functions,realtime
+# Deploy function + tarik variabel layanan ke .env.local:
+neon deploy --env .env.local
+# Salin variabel Neon ke apps/api/.env (atau arahkan --file ke file tersebut):
+neon env pull --file apps/api/.env --services postgres,auth,ai-gateway,functions,realtime
+```
+
+Variabel server yang dibaca API (lihat `.env.example`):
+
+```dotenv
+DATABASE_URL=postgresql://...-pooler.../neondb?sslmode=require
+DATABASE_URL_UNPOOLED=postgresql://.../neondb?sslmode=require
+NEON_BRANCH=production
+NEON_BRANCH_ID=br-...
+NEON_FUNCTION_HOST_SUFFIX=.compute.<region>.aws.neon.tech
+NEON_FUNCTION_SLUG=hello
+NEON_AUTH_BASE_URL=https://.../neondb/auth
+NEON_AUTH_JWKS_URL=https://.../neondb/auth/.well-known/jwks.json
+NEON_AI_GATEWAY_BASE_URL=https://...-api.ai.<region>.aws.neon.tech
+NEON_AI_GATEWAY_TOKEN=...
+NEON_REALTIME_URL=wss://.../
+NEON_REALTIME_SECRET=...
+```
+
+Catatan wiring:
+
+- **Postgres:** `DATABASE_URL` (pooler) dipakai Prisma saat runtime, sedangkan
+  `DATABASE_URL_UNPOOLED` dipakai `directUrl` untuk migrasi/seed. Untuk PostgreSQL
+  lokal isi keduanya dengan URL yang sama.
+- **Auth:** login lokal NestJS (Argon2id + JWT cookie + CSRF) tetap menjadi jalur
+  utama. Neon Auth diverifikasi oleh `POST /api/neon/auth/verify` (Bearer JWT, JWKS,
+  issuer/audience), dan status layanannya diperiksa lewat `GET /api/neon/status`.
+- **AI Gateway:** `POST /api/neon/ai/chat` (ADMIN/OPERATOR) memakai
+  `gpt-5-mini` secara default. Akun Neon tanpa kartu/kredit AI Gateway akan
+  menerima HTTP 503 dengan `details.reason = paid_plan_required`; selesaikan di
+  halaman Billing Neon sebelum mengandalkan fitur ini.
+- **Functions:** URL function dibentuk dari `NEON_BRANCH_ID`, `NEON_FUNCTION_SLUG`,
+  dan `NEON_FUNCTION_HOST_SUFFIX` (function demo `hello` mengembalikan teks).
+  Setelah mengubah `hello.ts`, deploy ulang dengan `neon deploy --env .env.local`.
+- **Realtime:** `POST /api/neon/realtime/letters` (ADMIN/OPERATOR) mengeluarkan
+  sealed query untuk daftar surat terbaru. Klien browser memakai
+  `VITE_NEON_REALTIME_URL` + `@neon/realtime`; **secret Realtime tetap hanya di server**.
+  Pastikan origin frontend diizinkan pada konfigurasi Realtime Neon.
+- **Deploy backend:** Neon Functions bukan host untuk aplikasi NestJS penuh. API
+  NestJS tetap perlu dijalankan di host Node (VPS/Render/Railway/Fly) dan
+  `VITE_API_URL` frontend diarahkan ke URL publik backend tersebut.
+
+Verifikasi end-to-end kelima layanan (membuat lalu membersihkan user/letter uji):
+
+```bash
+npm run verify:neon
+# exit 0 = semua lulus; exit 2 = wiring OK tetapi AI Gateway terblokir billing
+# (paid_plan_required); exit 1 = ada kegagalan lain.
+```
+
 ## 3. Build dan migrasi database
 
 ```bash
@@ -92,6 +159,21 @@ environment saat startup dan gagal cepat bila konfigurasi wajib tidak valid.
 `npm run build` menghasilkan `apps/web/dist`. Sajikan sebagai berkas statis melalui
 Nginx (atau web server lain) dan proxy `/api` ke API, sehingga cookie sesi dan CSRF
 berada pada origin yang sama.
+
+### Cloudflare Workers (static assets)
+
+Konfigurasi Cloudflare ada di `apps/web/wrangler.jsonc` (`name: naskarasmada`,
+aset `./dist`, fallback SPA). Isi `VITE_API_URL` dengan URL publik backend NestJS
+(mis. `https://api.contoh.sekolah.id/api`) saat build, lalu deploy dari folder web:
+
+```bash
+npm run build -w @esurat/web
+cd apps/web && npx wrangler deploy
+```
+
+Jangan menjalankan `wrangler deploy` dari root workspace. Tanpa `VITE_API_URL`,
+frontend akan memanggil `/api` relatif terhadap domain Cloudflare dan gagal karena
+backend NestJS tidak berjalan di sana.
 
 Contoh blok Nginx:
 

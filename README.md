@@ -51,7 +51,7 @@ apps/
     assets/templates/      13 DOCX bawaan
     src/modules/           auth, users, employees, students, archive-codes,
                            letter-templates, letters, archives, audit-logs,
-                           dashboard, public search, health
+                           dashboard, public search, health, neon
     src/storage/           abstraksi penyimpanan privat (filesystem)
     test/                  integration test Supertest
   web/                     React 19 + TypeScript + Vite 7 + Tailwind CSS 4
@@ -141,6 +141,12 @@ Lihat opsi lengkap dengan `npm run db:migrate:legacy -w @esurat/api -- --help`.
 | `npm run db:seed` | Seed data sintetis + sinkronisasi template bawaan |
 | `npm run db:migrate:legacy` | Migrasi data legacy (dry-run default) |
 | `npm run db:verify` | Verifikasi hasil migrasi legacy |
+| `npm run verify:neon` | Verifikasi end-to-end layanan Neon (Postgres, Auth, Functions, AI Gateway, Realtime) |
+
+Integrasi Neon (opsional) dikonfigurasi lewat `neon.ts` dan variabel `NEON_*`.
+Jalankan `neon deploy --env .env.local` lalu `neon env pull --file apps/api/.env`
+untuk mengisi kredensial server; detail dan batasan (termasuk kredit AI Gateway
+serta hosting backend NestJS) ada di `docs/DEPLOYMENT.md` bagian 2.1.
 
 Test E2E web membutuhkan database PostgreSQL yang berisi seed (lihat
 `docs/DEPLOYMENT.md` dan `apps/web/playwright.config.ts`). Integration test API

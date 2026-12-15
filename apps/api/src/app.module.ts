@@ -19,6 +19,7 @@ import { ArchivesModule } from './modules/archives/archives.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { HealthModule } from './modules/health/health.module';
+import { NeonModule } from './modules/neon/neon.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { HealthModule } from './modules/health/health.module';
     ArchivesModule,
     DashboardModule,
     HealthModule,
+    NeonModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

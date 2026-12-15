@@ -27,7 +27,8 @@
     "prisma:deploy": "npm run prisma:deploy -w @esurat/api",
     "db:seed": "npm run db:seed -w @esurat/api",
     "db:migrate:legacy": "npm run db:migrate:legacy -w @esurat/api",
-    "db:verify": "npm run db:verify -w @esurat/api"
+    "db:verify": "npm run db:verify -w @esurat/api",
+    "verify:neon": "npm run verify:neon -w @esurat/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -36,5 +37,9 @@
     "globals": "^17.15.0",
     "prettier": "3.10.3",
     "typescript-eslint": "^8.76.0"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.22",
+    "@neon/env": "^2.1.25"
   }
 }

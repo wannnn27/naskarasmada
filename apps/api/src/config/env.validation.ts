@@ -36,6 +36,22 @@ export const envSchema = z
     LIBREOFFICE_PATH: z.string().optional().default(''),
     SWAGGER_ENABLED: booleanFromEnv.default(true),
     AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(730),
+    // Layanan Neon (opsional; diisi oleh `neon env pull` / `neon deploy`).
+    DATABASE_URL_UNPOOLED: z.string().optional(),
+    NEON_BRANCH: z.string().optional(),
+    NEON_BRANCH_ID: z.string().optional(),
+    NEON_AUTH_BASE_URL: z.string().url().optional(),
+    NEON_AUTH_JWKS_URL: z.string().url().optional(),
+    NEON_AI_GATEWAY_BASE_URL: z.string().url().optional(),
+    NEON_AI_GATEWAY_TOKEN: z.string().optional(),
+    NEON_REALTIME_URL: z.string().optional(),
+    NEON_REALTIME_SECRET: z.string().optional(),
+    NEON_FUNCTION_HOST_SUFFIX: z.string().optional(),
+    NEON_FUNCTION_SLUG: z
+      .string()
+      .regex(/^[a-z0-9]{1,20}$/, 'NEON_FUNCTION_SLUG hanya huruf kecil dan angka')
+      .optional()
+      .default('hello'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.JWT_SECRET.startsWith('development-only')) {

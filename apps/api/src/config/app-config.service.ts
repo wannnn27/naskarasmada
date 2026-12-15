@@ -97,4 +97,52 @@ export class AppConfigService {
   get auditRetentionDays(): number {
     return this.config.get('AUDIT_RETENTION_DAYS', { infer: true });
   }
+
+  get databaseUrlUnpooled(): string | undefined {
+    return this.config.get('DATABASE_URL_UNPOOLED', { infer: true });
+  }
+
+  get neonBranchId(): string | undefined {
+    return this.config.get('NEON_BRANCH_ID', { infer: true });
+  }
+
+  get neonAuthBaseUrl(): string | undefined {
+    return this.config.get('NEON_AUTH_BASE_URL', { infer: true });
+  }
+
+  get neonAuthJwksUrl(): string | undefined {
+    return this.config.get('NEON_AUTH_JWKS_URL', { infer: true });
+  }
+
+  get neonAiGatewayBaseUrl(): string | undefined {
+    return this.config.get('NEON_AI_GATEWAY_BASE_URL', { infer: true });
+  }
+
+  get neonAiGatewayToken(): string | undefined {
+    return this.config.get('NEON_AI_GATEWAY_TOKEN', { infer: true });
+  }
+
+  get neonRealtimeUrl(): string | undefined {
+    return this.config.get('NEON_REALTIME_URL', { infer: true });
+  }
+
+  get neonRealtimeSecret(): string | undefined {
+    return this.config.get('NEON_REALTIME_SECRET', { infer: true });
+  }
+
+  get neonFunctionHostSuffix(): string | undefined {
+    return this.config.get('NEON_FUNCTION_HOST_SUFFIX', { infer: true });
+  }
+
+  get neonFunctionSlug(): string {
+    return this.config.get('NEON_FUNCTION_SLUG', { infer: true });
+  }
+
+  get neonFunctionUrl(): string | null {
+    const branchId = this.neonBranchId;
+    const suffix = this.neonFunctionHostSuffix;
+    if (!branchId || !suffix) return null;
+    const normalizedSuffix = suffix.startsWith('.') ? suffix : `.${suffix}`;
+    return `https://${branchId}-${this.neonFunctionSlug}${normalizedSuffix}/`;
+  }
 }
