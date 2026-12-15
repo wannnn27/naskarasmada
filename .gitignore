@@ -1,37 +1,29 @@
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
 .env
-venv/
-.venv/
-*.tmp
+.env*
+!.env.example
 *.log
 .DS_Store
 Thumbs.db
-
-# Seluruh data operasional lokal. Hanya petunjuk provisioning yang boleh dilacak.
-/backend/data/**
-
-
-# Artefak lokal/QA
-/backend/qa/
+.worktrees/
+/superpowers/
 /generated/
-/backend/backups/
-.coverage
-.pytest_cache/
+node_modules/
+
+# Data privat legacy (master, runtime SQLite, source Excel, backup).
+# Jangan pernah dilacak Git karena memuat data pribadi.
+/legacy-data/
 
 # Output sementara hasil render/review dokumen riset.
 /docs/research_brief_qa/
 /docs/worksheet-skripsi/qa*/
 
-# DOCX referensi mentah dari pengguna dapat memuat PII. Hanya template yang
-# telah dinormalisasi di active/, legacy/, dan master/ yang boleh dilacak.
-/backend/templates_surat/*.docx
-
-.vercel/
-/backend/supabase/.temp/
-.env*
-!.env.example
-.worktrees/
-/superpowers/
+# Artefak build/test monorepo dan penyimpanan privat lokal
+/apps/api/dist/
+/apps/api/var/
+/apps/web/dist/
+/apps/web/tsconfig.tsbuildinfo
+/apps/api/coverage/
+/apps/web/coverage/
+/apps/web/playwright-report/
+/apps/web/test-results/
+/apps/web/.vite/

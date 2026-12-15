@@ -1,8 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "app.py": {
-      "includeFiles": "{frontend/templates/**,frontend/static/**,backend/templates_surat/active/**}"
-    }
-  }
-}

@@ -1,0 +1,496 @@
+{
+  "info": {
+    "_postman_id": "5b6b7d4e-6f4c-4d9a-9a2f-sipena000002",
+    "name": "SIPENA E-Surat — Manual QA",
+    "description": "Koleksi uji manual REST API SIPENA (NestJS + Prisma). Jalankan folder 00-Auth terlebih dahulu. Cookie sesi dan CSRF disimpan otomatis oleh cookie jar Postman; script pre-request mengambil token CSRF untuk setiap request non-GET.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "username", "value": "admin" },
+    { "key": "password", "value": "GANTI_DENGAN_PASSWORD_ADMIN" },
+    { "key": "csrfToken", "value": "" },
+    { "key": "letterId", "value": "" },
+    { "key": "requestId", "value": "postman-{{$timestamp}}" },
+    { "key": "templateId", "value": "" },
+    { "key": "userId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Ambil CSRF double-submit token untuk request non-GET (cookie jar Postman ikut menyimpan cookie).",
+          "if (!['GET', 'HEAD', 'OPTIONS'].includes(pm.request.method)) {",
+          "  const url = pm.variables.replaceIn('{{baseUrl}}/api/auth/csrf');",
+          "  pm.sendRequest({ url, method: 'GET' }, function (err, res) {",
+          "    if (!err && res.code === 200) {",
+          "      try {",
+          "        pm.variables.set('csrfToken', res.json().csrfToken);",
+          "      } catch (e) {",
+          "        console.error('Gagal membaca csrfToken', e);",
+          "      }",
+          "    } else {",
+          "      console.error('Gagal mengambil CSRF', err || res.code);",
+          "    }",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 — Health & Publik",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health",
+            "description": "Endpoint kesehatan tanpa prefix /api."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 dan ok', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Daftar jenis surat (publik)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/types",
+            "description": "Publik. Field internal kode_arsip dan nomor_surat_custom tidak boleh muncul."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 dan minimal 13 template', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.items.length).to.be.at.least(13);",
+                  "  const names = body.items.flatMap(function (t) { return t.fields.map(function (f) { return f.name; }); });",
+                  "  pm.expect(names).to.not.include('kode_arsip');",
+                  "  pm.expect(names).to.not.include('nomor_surat_custom');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preview surat publik",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/letters/preview",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateKey\": \"surat_pengantar_umum\",\n  \"tanggalSurat\": \"2026-02-03\",\n  \"fields\": {\n    \"tujuan\": \"Kantor Dinas Pendidikan\",\n    \"alamat_tujuan\": \"Wonosari, Gunungkidul\",\n    \"jenis_barang\": \"Berkas usulan kegiatan\",\n    \"jumlah_barang\": \"1 berkas\",\n    \"keterangan_pengantar\": \"Dikirim dengan hormat.\"\n  }\n}"
+            },
+            "description": "Tanpa sesi = publik. Respons berisi number 'Otomatis saat unduh' dan tanpa archiveCode."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, nomor otomatis, tanpa kode arsip', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.number).to.eql('Otomatis saat unduh');",
+                  "  pm.expect(body.archiveCode).to.be.undefined;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Generate surat publik (DOCX)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/letters/generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateKey\": \"surat_pengantar_umum\",\n  \"tanggalSurat\": \"2026-02-03\",\n  \"requestId\": \"{{requestId}}\",\n  \"fields\": {\n    \"tujuan\": \"Kantor Dinas Pendidikan\",\n    \"alamat_tujuan\": \"Wonosari, Gunungkidul\",\n    \"jenis_barang\": \"Berkas usulan kegiatan\",\n    \"jumlah_barang\": \"1 berkas\",\n    \"keterangan_pengantar\": \"Dikirim dengan hormat.\"\n  }\n}"
+            },
+            "description": "Mengembalikan biner DOCX. Metadata ada di header X-Letter-Id, X-Letter-Number, X-Letter-Status. Kirim ulang requestId yang sama untuk menguji idempotensi."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 dan header metadata lengkap', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('wordprocessingml');",
+                  "  const id = pm.response.headers.get('X-Letter-Id');",
+                  "  pm.expect(id).to.be.a('string').and.not.empty;",
+                  "  pm.expect(pm.response.headers.get('X-Letter-Number')).to.match(/SMADA/);",
+                  "  pm.collectionVariables.set('letterId', id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Generate surat publik ditolak (kirim kodeArsip)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/letters/generate",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"templateKey\": \"surat_pengantar_umum\",\n  \"tanggalSurat\": \"2026-02-03\",\n  \"kodeArsip\": \"800.1.11\",\n  \"fields\": {\n    \"tujuan\": \"Kantor Dinas Pendidikan\",\n    \"alamat_tujuan\": \"Wonosari, Gunungkidul\",\n    \"jenis_barang\": \"Berkas\",\n    \"jumlah_barang\": \"1\",\n    \"keterangan_pengantar\": \"Uji tolak.\"\n  }\n}"
+            },
+            "description": "Publik tidak boleh menentukan kode arsip; harus 403/422."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ditolak 403 atau 422', function () {",
+                  "  pm.expect([403, 422]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pencarian personel publik (guru)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/public/search?q=Guru&kategori=guru&limit=5",
+            "description": "Hasil hanya memuat field aman (tanpa NIP/NIS lengkap)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 — Auth & Sesi",
+      "item": [
+        {
+          "name": "Ambil CSRF token",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/csrf"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 dan ada csrfToken', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const token = pm.response.json().csrfToken;",
+                  "  pm.expect(token).to.be.a('string').and.not.empty;",
+                  "  pm.collectionVariables.set('csrfToken', token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login staf",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+            },
+            "description": "Set cookie httpOnly esurat_session dan mengembalikan csrfToken baru. Gunakan akun uji sintetis, jangan kredensial asli di riwayat Postman."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 dan sesi admin', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.user.username).to.eql(pm.collectionVariables.get('username'));",
+                  "  if (body.csrfToken) pm.collectionVariables.set('csrfToken', body.csrfToken);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Profil sesi saat ini",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 sesi valid', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().user).to.have.property('role');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-csrf-token", "value": "{{csrfToken}}" }],
+            "url": "{{baseUrl}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 — Surat Staf & Arsip",
+      "item": [
+        {
+          "name": "Riwayat surat (staf)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/history?page=1&perPage=20&order=desc"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 daftar riwayat', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.property('items');",
+                  "  const letterId = pm.collectionVariables.get('letterId');",
+                  "  if (!letterId && pm.response.json().items.length) {",
+                  "    pm.collectionVariables.set('letterId', pm.response.json().items[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail surat",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/history/{{letterId}}"
+          }
+        },
+        {
+          "name": "Unduh ulang DOCX",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/{{letterId}}/download?format=docx"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 DOCX', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('wordprocessingml');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unduh ulang PDF (opsional; 503 bila LibreOffice tidak ada)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/{{letterId}}/download?format=pdf"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 PDF atau 503 dengan pesan jelas', function () {",
+                  "  if (pm.response.code === 200) {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+                  "  } else {",
+                  "    pm.response.to.have.status(503);",
+                  "    pm.expect(pm.response.text()).to.match(/PDF|LibreOffice/i);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Arsip — daftar berkas privat",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/archives?page=1&perPage=20"
+          }
+        },
+        {
+          "name": "Ekspor CSV riwayat",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letters/history/export?status=GENERATED"
+          }
+        },
+        {
+          "name": "Batalkan surat (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/letters/history/{{letterId}}/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji pembatalan dari koleksi Postman\"\n}"
+            },
+            "description": "Hanya ADMIN. Nomor yang dibatalkan tidak dipakai ulang."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 — Master Data, Template, Pengguna, Audit",
+      "item": [
+        {
+          "name": "Daftar guru",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/employees?page=1&perPage=20"
+          }
+        },
+        {
+          "name": "Daftar siswa",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/students?page=1&perPage=20"
+          }
+        },
+        {
+          "name": "Opsi kode arsip",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/archive-codes/options"
+          }
+        },
+        {
+          "name": "Daftar template surat",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/letter-templates?includeInactive=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 dan menyimpan templateId pertama', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const items = pm.response.json().items || pm.response.json();",
+                  "  if (Array.isArray(items) && items.length) {",
+                  "    pm.collectionVariables.set('templateId', items[0].id);",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unggah template kustom (ADMIN, multipart)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "x-csrf-token", "value": "{{csrfToken}}" }],
+            "url": "{{baseUrl}}/api/letter-templates",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "key", "value": "surat_uji_postman", "type": "text" },
+                { "key": "label", "value": "Surat Uji Postman", "type": "text" },
+                { "key": "description", "value": "Template uji manual dari Postman", "type": "text" },
+                { "key": "category", "value": "UMUM", "type": "text" },
+                { "key": "signer", "value": "KEPSEK", "type": "text" },
+                { "key": "personMode", "value": "NONE", "type": "text" },
+                { "key": "defaultCode", "value": "000" },
+                { "key": "file", "type": "file", "src": [] }
+              ]
+            },
+            "description": "Pilih berkas DOCX sintetis dengan placeholder {nama}, {nomor_surat}, {tanggal_surat}. Template kustom membutuhkan minimal field nama (personMode SINGLE) atau people (MULTIPLE)."
+          }
+        },
+        {
+          "name": "Dashboard ringkasan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/dashboard/overview"
+          }
+        },
+        {
+          "name": "Daftar pengguna (ADMIN)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users?page=1&perPage=20"
+          }
+        },
+        {
+          "name": "Log audit (ADMIN)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/audit-logs?page=1&perPage=20"
+          }
+        }
+      ]
+    }
+  ]
+}

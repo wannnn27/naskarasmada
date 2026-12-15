@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+enum LetterCategory {
+  GURU
+  MURID
+  UMUM
+}
+
+enum SignerType {
+  KEPSEK
+  PEMOHON
+  WALI
+}
+
+enum PersonMode {
+  NONE
+  SINGLE
+  MULTIPLE
+}
+
+enum LetterStatus {
+  RENDERING
+  GENERATED
+  FAILED
+  CANCELLED
+}
+
+enum RecipientKind {
+  EMPLOYEE
+  STUDENT
+}
+
+enum ArchiveFormat {
+  DOCX
+  PDF
+}
+
+enum TemplateVersionStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  username           String   @unique @db.VarChar(80)
+  passwordHash       String   @db.VarChar(255)
+  role               Role     @default(OPERATOR)
+  active             Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  tokenVersion       Int      @default(0)
+  lastLoginAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  letters          Letter[]               @relation("LetterCreatedBy")
+  cancelledLetters Letter[]               @relation("LetterCancelledBy")
+  templateVersions LetterTemplateVersion[]
+  auditLogs        AuditLog[]
+
+  @@index([role, active])
+}
+
+model Employee {
+  id            String   @id @default(cuid())
+  nip           String   @unique @db.VarChar(32)
+  nama          String   @db.VarChar(200)
+  jabatan       String   @db.VarChar(200)
+  golongan      String?  @db.VarChar(40)
+  ttl           String?  @db.VarChar(200)
+  statusPegawai String?  @db.VarChar(60)
+  tmtGolongan   String?  @db.VarChar(60)
+  kedudukan     String?  @db.VarChar(120)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  letters    Letter[]          @relation("LetterPrimaryEmployee")
+  recipients LetterRecipient[]
+
+  @@index([nama])
+  @@index([jabatan])
+  @@index([active])
+}
+
+model Student {
+  id            String   @id @default(cuid())
+  nis           String   @unique @db.VarChar(32)
+  nisn          String   @unique @db.VarChar(32)
+  nama          String   @db.VarChar(200)
+  kelas         String   @db.VarChar(40)
+  jenisKelamin  String?  @db.VarChar(20)
+  agama         String?  @db.VarChar(40)
+  mapelPilihan  String?  @db.VarChar(80)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  letters    Letter[]          @relation("LetterPrimaryStudent")
+  recipients LetterRecipient[]
+
+  @@index([nama])
+  @@index([kelas])
+  @@index([active])
+}
+
+model ArchiveCode {
+  kode       String   @id @db.VarChar(40)
+  keterangan String   @db.VarChar(300)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  templates LetterTemplate[]
+  letters   Letter[]
+
+  @@index([keterangan])
+}
+
+model LetterTemplate {
+  id               String      @id @default(cuid())
+  key              String      @unique @db.VarChar(50)
+  label            String      @db.VarChar(120)
+  description      String      @db.VarChar(300)
+  category         LetterCategory
+  signer           SignerType
+  personMode       PersonMode  @default(SINGLE)
+  maxPeople        Int?
+  icon             String?     @db.VarChar(40)
+  badge            String?     @db.VarChar(40)
+  defaultCode      String      @db.VarChar(40)
+  contextDefaults  Json?
+  isBuiltin        Boolean     @default(false)
+  active           Boolean     @default(true)
+  currentVersionId String?     @unique
+  createdById      String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  archiveCode    ArchiveCode            @relation(fields: [defaultCode], references: [kode], onDelete: Restrict)
+  currentVersion LetterTemplateVersion? @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       LetterTemplateVersion[] @relation("TemplateVersions")
+  letters        Letter[]
+
+  @@index([category, active])
+  @@index([defaultCode])
+}
+
+model LetterTemplateVersion {
+  id                 String               @id @default(cuid())
+  templateId         String
+  version            Int
+  originalFilename   String               @db.VarChar(255)
+  originalMimeType   String               @db.VarChar(120)
+  originalSize       Int
+  originalSha256     String               @db.VarChar(64)
+  originalStorageKey String               @db.VarChar(500)
+  compiledFilename   String               @db.VarChar(255)
+  compiledStorageKey String               @db.VarChar(500)
+  compiledSha256     String               @db.VarChar(64)
+  fields             Json
+  status             TemplateVersionStatus @default(ACTIVE)
+  notes              String?              @db.VarChar(500)
+  createdById        String?
+  createdAt          DateTime             @default(now())
+
+  template     LetterTemplate @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Cascade)
+  currentFor   LetterTemplate? @relation("CurrentVersion")
+  createdBy    User?          @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  letters      Letter[]
+
+  @@unique([templateId, version])
+  @@index([status])
+}
+
+model Letter {
+  id                  String        @id @default(cuid())
+  legacyRef           String?       @unique @db.VarChar(80)
+  requestId           String?       @unique @db.VarChar(64)
+  numberKey           String?       @unique @db.VarChar(120)
+  letterNumber        String?       @db.VarChar(120)
+  status              LetterStatus  @default(RENDERING)
+  letterTypeKey       String        @db.VarChar(50)
+  letterTypeLabel     String        @db.VarChar(120)
+  category            LetterCategory
+  templateId          String?
+  templateVersionId   String?
+  templateVersion     Int?
+  templateSha256      String?       @db.VarChar(64)
+  archiveCode         String        @db.VarChar(40)
+  letterDate          DateTime      @db.Date
+  applicantName       String        @db.VarChar(300)
+  applicantIdentifier String?       @db.VarChar(300)
+  purpose             String?       @db.VarChar(500)
+  payload             Json
+  payloadSnapshot     Json
+  templateSnapshot    Json?
+  payloadHash         String        @db.VarChar(80)
+  createdById         String?
+  actorName           String        @db.VarChar(80)
+  actorRole           String        @db.VarChar(20)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  generatedAt         DateTime?
+  failedAt            DateTime?
+  error               String?       @db.VarChar(1000)
+  cancelledAt         DateTime?
+  cancelledById       String?
+  cancelledBy         String?       @db.VarChar(80)
+  cancelReason        String?       @db.VarChar(300)
+
+  archiveCodeRef   ArchiveCode           @relation(fields: [archiveCode], references: [kode], onDelete: Restrict)
+  template             LetterTemplate?          @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  templateVersionRef   LetterTemplateVersion?   @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  createdBy        User?                 @relation("LetterCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  cancelledByUser  User?                 @relation("LetterCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  primaryEmployee  Employee?             @relation("LetterPrimaryEmployee", fields: [primaryEmployeeId], references: [id], onDelete: SetNull)
+  primaryStudent   Student?              @relation("LetterPrimaryStudent", fields: [primaryStudentId], references: [id], onDelete: SetNull)
+  primaryEmployeeId String?
+  primaryStudentId  String?
+  recipients       LetterRecipient[]
+  files            ArchiveFile[]
+
+  @@index([createdAt])
+  @@index([status, updatedAt])
+  @@index([letterTypeKey])
+  @@index([actorName])
+  @@index([letterDate])
+  @@index([category])
+  @@index([primaryEmployeeId])
+  @@index([primaryStudentId])
+}
+
+model LetterRecipient {
+  id         String        @id @default(cuid())
+  letterId   String
+  kind       RecipientKind
+  employeeId String?
+  studentId  String?
+  name       String        @db.VarChar(200)
+  identifier String        @db.VarChar(40)
+  position   Int
+  snapshot   Json
+
+  letter   Letter    @relation(fields: [letterId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  student  Student?  @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@unique([letterId, position])
+  @@index([employeeId])
+  @@index([studentId])
+}
+
+model ArchiveFile {
+  id         String        @id @default(cuid())
+  letterId   String
+  format     ArchiveFormat
+  filename   String        @db.VarChar(255)
+  mimeType   String        @db.VarChar(120)
+  size       Int
+  sha256     String        @db.VarChar(64)
+  storageKey String        @db.VarChar(500)
+  createdAt  DateTime      @default(now())
+
+  letter Letter @relation(fields: [letterId], references: [id], onDelete: Cascade)
+
+  @@unique([letterId, format])
+  @@index([createdAt])
+}
+
+model NumberCounter {
+  code      String   @db.VarChar(40)
+  year      Int
+  lastSeq   Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([code, year])
+  @@index([year])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorName  String   @db.VarChar(80)
+  actorRole  String   @db.VarChar(20)
+  action     String   @db.VarChar(80)
+  entityType String   @db.VarChar(60)
+  entityId   String?  @db.VarChar(80)
+  metadata   Json?
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(300)
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@index([actorName])
+}

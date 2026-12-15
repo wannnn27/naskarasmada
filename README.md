@@ -1,352 +1,166 @@
-# SIPENA
+# SIPENA — E-Surat SMAN 2 Wonosari
 
-SIPENA adalah aplikasi internal Tata Usaha untuk membuat surat Word (DOCX) dan PDF dari
-data master resmi. Aplikasi memvalidasi identitas, mengalokasikan nomor secara
-transaksional, mencatat aktor, dan menyediakan riwayat yang dapat dicari,
-dibatalkan tanpa memakai ulang nomor, serta diekspor ke CSV.
+Sistem informasi persuratan otomatis Tata Usaha SMAN 2 Wonosari. Versi 2.0 adalah
+migrasi penuh dari aplikasi Flask lama ke monorepo **React + TypeScript + Vite**
+(`apps/web`) dan **NestJS + Prisma + PostgreSQL** (`apps/api`), dengan tetap
+mempertahankan seluruh fitur, aturan penomoran, keamanan, dan identitas UI SIPENA.
 
-## Peta repository
+Kode Flask lama (`backend/`, `frontend/`, `app.py`, `esurat.py`, `.venv`, dan
+konfigurasi Python/Vercel) telah dihapus setelah migrasi diverifikasi. Data privat
+legacy (master, runtime SQLite, source Excel, backup) dipindahkan ke `legacy-data/`
+yang diabaikan Git. Seluruh pengembangan baru berada di `apps/`.
 
-```text
-app.py                 Entry point WSGI dan server lokal
-backend/               Seluruh backend, tooling, data, dan template surat
-  api/                 Blueprint publik, admin, autentikasi, dan sistem
-  repositories/        Query database untuk satu domain
-  services/            Aturan bisnis dan orkestrasi fitur
-  scripts/             Operasi import, backup, migrasi, dan QA
-  tests/               Test alur dan fixture sintetis
-  data/                Data operasional lokal (diabaikan Git)
-  templates_surat/     DOCX aktif, referensi legacy, dan master kop
-  supabase/            Migrasi PostgreSQL
-frontend/              UI publik/admin, template, dan aset browser
-  templates/           Halaman Jinja publik/admin/shared
-  static/              JavaScript, CSS, dan aset browser
-docs/                  Dokumentasi, audit, dan spesifikasi proyek
-esurat.py              Facade kompatibilitas untuk import lama
-```
+Dokumen terkait:
 
-Pola penempatan pekerjaan: route hanya mengurus HTTP dan otorisasi; query
-berparameter ditempatkan pada repository; aturan bisnis lintas langkah berada
-pada service; `backend/database.py` mengelola koneksi serta skema. Letakkan fixture
-sintetis di `backend/tests/fixtures/`; master produksi, secret, database, backup, dan
-hasil render sementara tetap di luar Git.
-
-> **Status rilis:** kode saat ini adalah kandidat **pilot internal terbatas**,
-> belum rilis produksi. Data pribadi telah dikeluarkan dari Git index pada
-> working tree ini, tetapi data masih pernah masuk history/remote GitHub. History,
-> cache, fork, clone, deployment lama, dan respons insiden harus ditangani oleh
-> pemilik repository sebelum aplikasi diberikan kepada sekolah. Lihat
-> [Audit Produksi](docs/AUDIT_PRODUKSI.md) dan
-> [Checklist Rilis](docs/RELEASE_CHECKLIST.md).
+- [Audit Migrasi](docs/MIGRATION_AUDIT.md) — kondisi legacy sebelum migrasi.
+- [Laporan Akhir Migrasi](docs/FINAL_MIGRATION_REPORT.md) — status implementasi, bukti verifikasi, dan batasan.
+- [Panduan Deployment, Backup & Restore](docs/DEPLOYMENT.md) — HTTPS, environment, PostgreSQL, penyimpanan privat, LibreOffice.
+- [Dokumentasi API & Postman](docs/API_POSTMAN.md) — Swagger/OpenAPI dan koleksi uji manual Postman.
+- [README Flask lama](docs/LEGACY_FLASK_README.md) — dokumentasi historis aplikasi sebelum migrasi.
 
 ## Cakupan fitur
 
-Tiga belas template bawaan telah menjadi template dinamis; administrator juga mendapat
-dashboard operasional di `/admin` dan dapat menambahkan template DOCX sendiri dari
-halaman `/admin/templates`:
+- Wizard publik pembuatan surat (default tanpa login): pilih kategori/template, pilih
+  personel resmi (guru/staf atau siswa), isi field dinamis, ringkasan, lalu unduh.
+- 13 template bawaan + template kustom DOCX dengan versi yang dikunci per surat
+  (versi template historis tidak berubah saat template diperbarui).
+- Penomoran otomatis transaksional `{kode}/{urut:3}/{NUMBER_SUFFIX}/{tahun}` dengan
+  counter per kode+tahun; nomor surat yang dibatalkan tidak pernah dipakai ulang.
+  Admin dapat memakai nomor manual unik.
+- Idempotensi pembuatan surat melalui `requestId` + hash payload + versi template.
+- Riwayat surat (filter, pencarian, detail, unduhan ulang DOCX/PDF, pembatalan oleh
+  admin, ekspor CSV) untuk staf `ADMIN` dan `OPERATOR`.
+- Arsip privat di luar direktori publik: berkas disimpan dengan nama acak, diunduh
+  melalui endpoint terautentikasi, diverifikasi checksum SHA-256, dan setiap unduhan
+  dicatat pada log audit.
+- Data master guru/staf (NIP 18 digit), siswa (NIS/NISN), dan kode klasifikasi arsip.
+  `ADMIN` dapat CRUD, `OPERATOR` hanya membaca.
+- Manajemen pengguna (`ADMIN`): peran `ADMIN`/`OPERATOR`, aktif/nonaktif, reset
+  password sementara, wajib ganti password pada login pertama.
+- Log audit aktivitas keamanan dan operasional (tanpa password, token, atau NIP/NIS lengkap).
+- Dashboard ringkasan, panduan penggunaan, halaman 404, dan tampilan responsif dengan
+  identitas visual SIPENA (palet biru navy, sidebar gradien, logo SMADA).
 
-| Kategori | Jenis surat | Penandatangan |
-| --- | --- | --- |
-| Guru/staf | Permohonan izin | Pemohon |
-| Guru/staf | Permohonan cuti | Pemohon |
-| Guru/staf | Pemberitahuan sakit | Pemohon |
-| Guru/staf | Surat tugas | Kepala Sekolah |
-| Guru/staf | Surat keterangan | Kepala Sekolah |
-| Siswa | Izin tidak masuk | Orang tua/wali |
-| Siswa (1–3 siswa/surat) | Dispensasi kegiatan | Kepala Sekolah |
-| Umum | Surat pengantar, permohonan penceramah, undangan | Kepala Sekolah |
-| Guru/staf | Surat pengantar cuti | Kepala Sekolah |
-| Siswa | Surat keterangan kehilangan, rekomendasi | Kepala Sekolah |
-
-Delapan belas DOCX di `backend/templates_surat/legacy/` belum aktif dan tidak boleh
-dianggap siap generate. Ringkasan layar juga bukan pratinjau visual dokumen;
-hasil Word atau PDF tetap wajib diperiksa sebelum diterbitkan.
-
-Kontrol yang tersedia pada kandidat ini:
-
-- login staf wajib secara default ketika akun dikonfigurasi; role `operator`
-  untuk pembuatan surat, data master, riwayat, dan ekspor; role `admin` juga
-  menangani pembatalan, nomor manual, serta pengelolaan template;
-- session admin 8 jam, login throttling, CSRF, cookie aman, dan retry token CSRF
-  satu kali di browser;
-- nomor otomatis unik/idempoten pada satu instance SQLite atau PostgreSQL;
-- nomor manual hanya untuk admin;
-- audit aktor bernama, filter tanggal WIB/operator dan detail riwayat,
-  pencarian/pagination data master, panduan TU dalam aplikasi, pembatalan bernomor,
-  ekspor CSV, arsip dokumen DOCX/PDF yang dapat diunduh admin, dan template tambahan persisten di database privat;
-- fail-fast bila data/template/database persisten tidak tersedia;
-- unduhan Word dan PDF memakai template, nomor surat, serta entri riwayat yang sama;
-- hasil DOCX/PDF baru tersimpan di tabel arsip database privat; hanya admin dapat
-  membuka `/admin/archive` dan mengunduh berkasnya. Riwayat sebelum fitur ini
-  hanya memiliki metadata dan tidak memiliki file yang bisa dipulihkan;
-- CI dengan fixture sintetis dan pemeriksaan agar data operasional tidak masuk
-  kembali ke Git.
-
-## Arsitektur yang didukung
-
-Aplikasi mendukung dua profil penyimpanan:
+## Arsitektur
 
 ```text
-Lokal/LAN: browser --> HTTPS/reverse proxy --> satu proses Flask --> SQLite persisten
-Cloud: browser --> HTTPS Vercel --> Flask Function --> Supabase PostgreSQL
+apps/
+  api/                     NestJS 11 modular monolith + Prisma 6 + PostgreSQL
+    prisma/                schema.prisma, migrations, seed.ts (fixture sintetis)
+    scripts/               migrate-legacy.ts, verify-migration.ts, qa-templates.ts
+    assets/templates/      13 DOCX bawaan
+    src/modules/           auth, users, employees, students, archive-codes,
+                           letter-templates, letters, archives, audit-logs,
+                           dashboard, public search, health
+    src/storage/           abstraksi penyimpanan privat (filesystem)
+    test/                  integration test Supertest
+  web/                     React 19 + TypeScript + Vite 7 + Tailwind CSS 4
+    src/components/ui/     primitif UI (button, card, dialog, table, dll.)
+    src/pages/public/      wizard surat publik
+    src/pages/admin/       dashboard, riwayat, arsip, template, master, pengguna, audit
+    src/lib/               API client (CSRF), tipe DTO, format, query helper
+    src/test/              setup Vitest
+    e2e/                   smoke test Playwright
+legacy-data/               Data privat legacy (gitignored, tidak dijalankan aplikasi)
+docs/                      audit, laporan migrasi, deployment, dokumen historis
 ```
 
-SQLite tetap ditujukan untuk satu proses dan tidak boleh ditempatkan pada network
-share. Vercel hanya didukung bila `DATABASE_URL` menunjuk PostgreSQL persisten dan
-akun staf serta secret stabil aktif. Dashboard dan API admin selalu memerlukan
-login; wizard surat publik tetap terbuka kecuali `ESURAT_REQUIRE_LOGIN=1`.
-Tanpa PostgreSQL aplikasi menolak startup;
-fallback database demo/sementara sudah dihapus.
+Backend memakai REST berprefix `/api`, dokumentasi OpenAPI/Swagger di `/api/docs`
+(dapat dinonaktifkan dengan `SWAGGER_ENABLED=0`). Autentikasi memakai cookie sesi
+`httpOnly` + CSRF double-submit cookie (`GET /api/auth/csrf` → header `x-csrf-token`),
+atau Bearer token untuk klien API. Password di-hash dengan Argon2id.
 
-## Instalasi pengembangan
+## Prasyarat
 
-Persyaratan: Python 3.11+, browser modern, serta Microsoft Word/aplikasi DOCX
-yang ditetapkan sekolah untuk pemeriksaan hasil.
+- Node.js >= 22.12 dan npm (workspace monorepo).
+- PostgreSQL 14+ (diuji dengan PostgreSQL 18).
+- Opsional: LibreOffice 7+ untuk konversi PDF. Tanpa LibreOffice, DOCX tetap menjadi
+  format utama dan permintaan PDF mengembalikan HTTP 503 dengan pesan yang jelas.
+
+## Menjalankan secara lokal
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+# 1. Install dependensi monorepo
+npm install
+
+# 2. Salin konfigurasi environment
+Copy-Item .env.example apps/api/.env
+#    Sesuaikan DATABASE_URL, JWT_SECRET (>= 32 karakter acak), dan variabel lain.
+
+# 3. Siapkan database
+npm run prisma:generate
+npm run prisma:migrate          # prisma migrate dev (pengembangan)
+# atau untuk database yang sudah ada: npm run prisma:deploy
+
+# 4. Seed data sintetis + 13 template bawaan (idempoten)
+npm run db:seed
+#    Password awal admin/operator dicetak SEKALI di konsol dan wajib diganti saat login.
+
+# 5. Jalankan API (port 3000) dan web (port 5173, proxy /api ke API)
+npm run dev
 ```
 
-`import esurat` tidak membaca data produksi dan tidak membuat database. Aplikasi
-baru memuat master dan menginisialisasi database ketika `create_app()`/`app.py`
-dijalankan.
+Buka `http://localhost:5173`. Swagger tersedia di `http://localhost:3000/api/docs`.
 
-## Provision data secara privat
+> Seed hanya memakai fixture sintetis di `apps/api/prisma/fixtures/master` dan menolak
+> direktori data master asli (`legacy-data/master`) kecuali `ALLOW_REAL_MASTER_SEED=1`
+> diberikan secara sadar. Jangan pernah memakai data pribadi asli untuk development.
 
-Direkomendasikan memakai root di luar repository:
+## Migrasi data legacy
 
-```text
-D:\E-Surat-Private\
-|-- source\       # tiga workbook sumber resmi
-|-- master\       # tiga JSON hasil import
-|-- runtime\      # surat_smada.db
-`-- config\       # users.json
-```
-
-Atur environment pada konfigurasi service/secret manager:
+Script migrasi membaca database SQLite/PostgreSQL Flask lama secara read-only
+(default dry-run) dan menyalin riwayat surat, berkas arsip BLOB, counter nomor, serta
+template kustom ke skema baru. Nomor surat duplikat dari data lama dipertahankan
+(`numberKey` dibiarkan kosong; pengecekan nomor baru membandingkan `numberKey` dan
+`letterNumber`). Operasi idempoten berdasarkan `legacyRef`.
 
 ```powershell
-$env:ESURAT_DATA_ROOT='D:\E-Surat-Private'
-python backend/scripts/import_excel_data.py          # validasi/check-only
-python backend/scripts/import_excel_data.py --write  # publikasi JSON setelah disetujui
+# Dry-run (default) — tampilkan rencana tanpa menulis ke database baru
+npm run db:migrate:legacy -w @esurat/api -- --sqlite "C:/path/ke/esurat.sqlite3"
+
+# Terapkan ke database baru (DATABASE_URL di apps/api/.env)
+npm run db:migrate:legacy -w @esurat/api -- --sqlite "C:/path/ke/esurat.sqlite3" --apply
+
+# Verifikasi hasil migrasi (jumlah, nomor, tanggal, duplikat, berkas, counter, template)
+npm run db:verify -w @esurat/api
 ```
 
-Nama file workbook default dijelaskan oleh output skrip import. Gunakan
-`--guru-file`, `--murid-file`, dan `--kode-file` bila namanya berbeda. Override
-`ESURAT_SOURCE_DIR`, `ESURAT_DATA_DIR`, dan `ESURAT_DB_PATH` tersedia untuk tata
-letak nonstandar.
+Lihat opsi lengkap dengan `npm run db:migrate:legacy -w @esurat/api -- --help`.
 
-## Migrasi ke Supabase PostgreSQL
+## Scripts
 
-Gunakan **Transaction Pooler** Supabase (port `6543`) untuk runtime Vercel. Simpan
-connection string sebagai secret `DATABASE_URL`; jangan menaruh password database
-di `.env`, Git, screenshot, atau chat. Driver menonaktifkan named prepared
-statements agar kompatibel dengan transaction pooling. Tambahkan
-`sslmode=require` pada URI dan pertahankan `ESURAT_AUTO_MIGRATE_DATABASE=0` di
-runtime; cold start hanya memverifikasi schema dan tidak menjalankan DDL.
+| Perintah | Kegunaan |
+| --- | --- |
+| `npm run dev` | API + web mode development bersamaan |
+| `npm run build` | Build API (`nest build`) dan web (`tsc -b && vite build`) |
+| `npm run start` | Jalankan API hasil build |
+| `npm run test` | Unit test API (Jest) + unit/component test web (Vitest) |
+| `npm run test:api` / `npm run test:web` | Test per paket |
+| `npm run test:e2e` | Integration test API (Supertest) + smoke E2E web (Playwright) |
+| `npm run lint` | ESLint untuk API dan web |
+| `npm run db:seed` | Seed data sintetis + sinkronisasi template bawaan |
+| `npm run db:migrate:legacy` | Migrasi data legacy (dry-run default) |
+| `npm run db:verify` | Verifikasi hasil migrasi legacy |
 
-Sebelum migrasi, buat dan verifikasi backup lokal. Script migrasi hanya menerima
-target kosong dan menulis master, riwayat, serta seed counter dalam satu transaksi:
+Test E2E web membutuhkan database PostgreSQL yang berisi seed (lihat
+`docs/DEPLOYMENT.md` dan `apps/web/playwright.config.ts`). Integration test API
+memakai database dari `apps/api/.env` dan membersihkan data uji setelah selesai.
 
-```powershell
-python backend/scripts/backup_data.py --include-excel
-python backend/scripts/verify_backup.py <folder-backup>
-python backend/scripts/migrate_sqlite_to_postgres.py --dry-run
-$env:DATABASE_URL='<transaction-pooler-secret>'
-python backend/scripts/migrate_sqlite_to_postgres.py
-Remove-Item Env:DATABASE_URL
-```
+## Keamanan ringkas
 
-Tabel berada di schema privat `esurat`, RLS aktif, dan akses Data API untuk
-`anon`, `authenticated`, serta `service_role` dicabut. Aplikasi tidak memakai
-REST/GraphQL Supabase; Data API sebaiknya dinonaktifkan pada project ini.
+- Argon2id untuk password; sesi JWT di cookie `httpOnly` + CSRF double-submit.
+- RBAC dua peran (`ADMIN`, `OPERATOR`) + akses publik terbatas pada wizard, pencarian
+  personel (tanpa field sensitif), dan jenis surat aktif.
+- Validasi DTO ketat (`whitelist`, `forbidNonWhitelisted`), validasi field dinamis,
+  validasi berkas DOCX (ZIP aman, tanpa makro/objek aktif/tautan eksternal), batas
+  ukuran unggahan, rate limiting pada endpoint publik/login.
+- CORS allowlist, Helmet, `trust proxy`, cookie `secure` + `SameSite` untuk HTTPS.
+- Field internal (`kode_arsip`, `nomor_surat_custom`) tidak pernah diterima dari publik;
+  kode arsip ditentukan server dari template.
+- Log audit tidak mencatat NIP/NIS lengkap, password, atau token.
+- Penyimpanan berkas privat di luar direktori publik dengan nama acak dan verifikasi
+  SHA-256 setiap unduhan.
 
-Migrasi remote awal ke project **E-Surat-SMADA** selesai diverifikasi pada
-29 Agustus 2026: 50 guru, 750 murid, 146 kode arsip, 9 riwayat, dan 3 seed
-counter. Uji rollback memastikan counter atomik dan indeks nomor baru bekerja;
-data legacy yang sudah terduplikasi tetap dipertahankan sebagai arsip.
+## Lisensi
 
-Environment minimum Vercel selain `DATABASE_URL`:
-
-```text
-ESURAT_SECRET_KEY=<acak-panjang-dan-stabil>
-ESURAT_USERNAME=<akun-bootstrap>
-ESURAT_PASSWORD_HASH=<hash-werkzeug>
-ESURAT_DEFAULT_ROLE=admin
-ESURAT_HTTPS=1
-ESURAT_NUMBER_SUFFIX=SMADA
-ESURAT_AUTO_MIGRATE_DATABASE=0
-```
-
-Kredensial bootstrap tunggal dapat dipakai sebagai akun admin. Untuk beberapa
-staf, gunakan akun individual dengan role `operator` atau `admin` dalam file akun
-privat. Secara default `ESURAT_REQUIRE_LOGIN=0`: pengguna membuka web, memilih
-jenis surat, mencari NIP/NIS, dan membuat surat tanpa login. Panel admin,
-riwayat, ekspor, pengelolaan template, nomor manual, dan pembatalan tetap
-memerlukan otorisasi. Mode `1` tersedia jika seluruh aplikasi ingin dibatasi
-dengan login, tetapi bukan alur pengguna default.
-
-Untuk provisioning awal tanpa menyalin secret ke chat atau command history,
-hubungkan folder ke project Vercel lalu jalankan prompt lokal berikut. Script
-mengaktifkan role `esurat_runtime` berhak minimum, menguji read/write dengan
-rollback, dan menyimpan seluruh environment hanya untuk Production:
-
-```powershell
-python backend/scripts/provision_vercel.py --project-ref <project-ref> --region <region>
-```
-
-Jalankan seluruh migrasi di `backend/supabase/migrations/` secara berurutan, termasuk
-migrasi role runtime, tabel `custom_templates`, dan arsip surat, sebelum provisioning.
-Migrasi arsip memberi role `esurat_runtime` akses baca/tulis minimum yang dibutuhkan
-aplikasi dan tetap membatasi akses melalui RLS.
-Untuk deployment yang sudah berjalan, terapkan migrasi baru sebelum memperbarui
-versi aplikasi karena startup PostgreSQL sekarang memverifikasi tabel arsip.
-Password
-database Supabase hanya dipakai selama proses dan tidak disimpan; password login
-admin dipilih oleh administrator pada prompt lokal.
-
-## Akun dan secret
-
-Buat hash untuk setiap administrator pada mesin admin. Script memakai input password
-tersembunyi dan konfirmasi sehingga plaintext tidak masuk command history:
-
-```powershell
-python backend/scripts/generate_password_hash.py
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Simpan akun di `D:\E-Surat-Private\config\users.json`, bukan di Git:
-
-```json
-[
-  {
-    "username": "admin-esurat",
-    "password_hash": "<hash-yang-dihasilkan>",
-    "role": "admin",
-    "active": true
-  },
-  {
-    "username": "operator-tu",
-    "password_hash": "<hash-unik-untuk-operator>",
-    "role": "operator",
-    "active": true
-  }
-]
-```
-
-Konfigurasi minimum LAN:
-
-```powershell
-$env:ESURAT_HOST='127.0.0.1'
-$env:ESURAT_PORT='5000'
-$env:ESURAT_DATA_ROOT='D:\E-Surat-Private'
-$env:ESURAT_USERS_FILE='D:\E-Surat-Private\config\users.json'
-$env:ESURAT_SECRET_KEY='<secret-acak-stabil>'
-$env:ESURAT_HTTPS='1'
-python app.py
-```
-
-Jangan mengubah `ESURAT_SECRET_KEY` pada restart biasa. Perubahan secret memang
-mengakhiri semua session/token CSRF. Browser menangani token CSRF kedaluwarsa
-dengan meminta token baru dan mengulangi satu request; jika session login sudah
-berakhir, staf harus login ulang. Sesi berakhir paling lambat sesuai batas jam
-sejak login, termasuk jika terus digunakan. Saat sesi berakhir pada formulir surat,
-login kembali di tab baru agar formulir tetap terbuka. Lihat seluruh variabel di
-[.env.example](.env.example).
-
-## Menjalankan dan memeriksa
-
-Untuk evaluasi satu PC, `ESURAT_HOST=127.0.0.1` tanpa akun admin masih didukung.
-Mode tersebut tidak menyediakan dashboard admin dan request dari alamat
-non-loopback akan ditolak.
-
-```powershell
-python app.py
-```
-
-Buka `http://127.0.0.1:5000` dan cek health lokal di `/healthz`. Endpoint health
-tidak menampilkan jumlah guru/siswa dan tetap harus dibatasi pada reverse proxy.
-Staf login untuk membuka dashboard `/admin` dan membuat surat dari `/`.
-Dashboard menampilkan metrik dan aktivitas
-surat, status sistem, ringkasan data master, halaman riwayat terfilter di
-`/admin/history`, panduan TU di `/admin/guide`, serta halaman admin untuk template di
-`/admin/templates`. Keluar dari panel admin mengakhiri sesi dan mengembalikan
-pengguna ke layar login.
-
-Pemeriksaan kandidat rilis:
-
-```powershell
-python -m pip install -r requirements-dev.txt
-python backend/scripts/check_no_sensitive_tracking.py
-python -m pip check
-python -m unittest discover -s backend/tests -t . -v
-python backend/scripts/generate_qa_letters.py
-python -m compileall app.py backend esurat.py
-node --check frontend/static/app.js
-node --check frontend/static/admin.js
-node --check frontend/static/login.js
-node --check frontend/static/session.js
-python -m pyrefly check --config pyrefly.toml --min-severity warn
-```
-
-QA DOCX selalu memakai data sintetis dari `backend/tests/fixtures/`, bukan master
-produksi. Workflow CI menjalankan pemeriksaan yang sama pada Python 3.11 dan
-3.14. Pemeriksaan Word, Print Preview, printer nyata, HTTPS, backup/restore, dan
-rekonsiliasi nomor tetap gate manual sekolah.
-
-## Backup dan pemeliharaan
-
-```powershell
-python backend/scripts/backup_data.py
-python backend/scripts/backup_data.py --include-excel
-python backend/scripts/backup_data.py --output-dir D:\Backup-E-Surat
-python backend/scripts/verify_backup.py D:\Backup-E-Surat\surat-smada-YYYYMMDD-HHMMSS
-```
-
-Skrip mengikuti `ESURAT_DATA_ROOT` beserta override granular. Verifikator
-memeriksa daftar file, ukuran, SHA-256, file tambahan/hilang, dan SQLite
-`quick_check`. Backup mengandung
-PII: enkripsi, batasi akses, simpan di media terpisah, tetapkan retensi, dan uji
-restore. Jangan edit SQLite atau JSON hasil import secara manual.
-
-Untuk rebuild seluruh 13 template aktif:
-
-```powershell
-python backend/scripts/build_docx_templates.py
-```
-
-Jalankan dalam maintenance window, kemudian ulangi test, QA DOCX, pemeriksaan
-Word, dan persetujuan dua orang.
-
-## Dokumentasi
-
-- [Arsitektur repository](docs/ARCHITECTURE.md) — struktur frontend/backend,
-  batas modul, dan kompatibilitas entry point.
-- [Struktur data operasional](docs/DATA_PROVISIONING.md) — lokasi data privat,
-  konfigurasi, dan perlindungan dari tracking Git.
-- [Struktur template surat](docs/TEMPLATE_SURAT.md) — template aktif, legacy,
-  dan proses rebuild.
-- [Desain refactoring](docs/superpowers/specs/2026-12-10-refactoring-architecture-design.md)
-  — keputusan arsitektur dan pemisahan publik/admin.
-- [Rencana implementasi refactoring](docs/superpowers/plans/2026-12-10-refactoring-implementation-plan.md)
-  — urutan pekerjaan dan kriteria verifikasi.
-
-Dokumen audit dan status di bawah adalah catatan historis pada tanggalnya. Untuk
-kondisi kode saat ini, gunakan README ini dan `docs/ARCHITECTURE.md`.
-
-- [Alur pengguna dan admin 8 Oktober 2026](docs/AKSES_PENGGUNA_2026-10-08.md) —
-  pengguna tanpa login, akses admin, dan konfigurasi server yang sudah terpasang.
-- [Audit sistem 2 Oktober 2026](docs/AUDIT_SISTEM_2026-10-02.html) —
-  perbaikan bug, keputusan fitur, bukti pengujian, dan batas kesiapan terbaru.
-- [Upgrade ruang kerja TU 2 Oktober 2026](docs/UPGRADE_TU_2026-10-02.md) —
-  login staf, hak operator/admin, rekap periode, dan batas kesiapan terbaru.
-- [Panduan TU](docs/PANDUAN_TU.md) — operasi harian, role, pembatalan, backup,
-  restore, dan troubleshooting.
-- [Audit Produksi](docs/AUDIT_PRODUKSI.md) — keputusan kesiapan, risiko tersisa,
-  dan scope template.
-- [Checklist Rilis](docs/RELEASE_CHECKLIST.md) — langkah teknis dan persetujuan
-  yang harus selesai sebelum serah terima.
-- [Status Serah Terima 10 September 2026](docs/STATUS_SERAH_TERIMA_2026-09-10.md)
-  — hasil audit terakhir dan tindakan wajib sebelum memakai data nyata.
+Internal SMAN 2 Wonosari — UNLICENSED.

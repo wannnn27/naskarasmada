@@ -1,0 +1,40 @@
+{
+  "name": "esurat-smada",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Sistem informasi persuratan otomatis Tata Usaha SMAN 2 Wonosari (React + NestJS + PostgreSQL)",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @esurat/api\" \"npm run dev -w @esurat/web\"",
+    "dev:api": "npm run dev -w @esurat/api",
+    "dev:web": "npm run dev -w @esurat/web",
+    "build": "npm run build -w @esurat/api && npm run build -w @esurat/web",
+    "start": "npm run start:prod -w @esurat/api",
+    "test": "npm run test -w @esurat/api && npm run test -w @esurat/web",
+    "test:api": "npm run test -w @esurat/api",
+    "test:web": "npm run test -w @esurat/web",
+    "test:e2e": "npm run test:e2e -w @esurat/api && npm run test:e2e -w @esurat/web",
+    "lint": "npm run lint -w @esurat/api && npm run lint -w @esurat/web",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,css,json}\" \"docs/**/*.md\"",
+    "prisma:generate": "npm run prisma:generate -w @esurat/api",
+    "prisma:migrate": "npm run prisma:migrate -w @esurat/api",
+    "prisma:deploy": "npm run prisma:deploy -w @esurat/api",
+    "db:seed": "npm run db:seed -w @esurat/api",
+    "db:migrate:legacy": "npm run db:migrate:legacy -w @esurat/api",
+    "db:verify": "npm run db:verify -w @esurat/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "concurrently": "9.2.1",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "3.10.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

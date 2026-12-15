@@ -1,0 +1,83 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as React from 'react';
+import { ApiError, ensureCsrf, request } from '@/lib/api';
+import type { SessionUser } from '@/lib/types';
+
+interface SessionContextValue {
+  user: SessionUser | null;
+  loading: boolean;
+  isStaff: boolean;
+  isAdmin: boolean;
+  refresh: () => Promise<void>;
+  setUser: (user: SessionUser | null) => void;
+  logout: () => Promise<void>;
+}
+
+const SessionContext = React.createContext<SessionContextValue | null>(null);
+
+async function fetchSession(): Promise<SessionUser | null> {
+  try {
+    return await request<SessionUser>('/auth/me');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const session = useQuery({
+    queryKey: ['session'],
+    queryFn: fetchSession,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  React.useEffect(() => {
+    void ensureCsrf().catch(() => undefined);
+  }, []);
+
+  const setUser = React.useCallback(
+    (user: SessionUser | null) => {
+      queryClient.setQueryData(['session'], user);
+    },
+    [queryClient],
+  );
+
+  const refresh = React.useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['session'] });
+  }, [queryClient]);
+
+  const logout = React.useCallback(async () => {
+    try {
+      await request('/auth/logout', { method: 'POST' });
+    } finally {
+      setUser(null);
+      queryClient.clear();
+      await ensureCsrf(true).catch(() => undefined);
+    }
+  }, [queryClient, setUser]);
+
+  const user = session.data ?? null;
+
+  const value = React.useMemo<SessionContextValue>(
+    () => ({
+      user,
+      loading: session.isLoading,
+      isStaff: user?.role === 'ADMIN' || user?.role === 'OPERATOR',
+      isAdmin: user?.role === 'ADMIN',
+      refresh,
+      setUser,
+      logout,
+    }),
+    [user, session.isLoading, refresh, setUser, logout],
+  );
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): SessionContextValue {
+  const context = React.useContext(SessionContext);
+  if (!context) throw new Error('useSession harus dipakai di dalam SessionProvider');
+  return context;
+}
