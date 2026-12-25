@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: sipena-smada
+    runtime: docker
+    plan: free
+    branch: sipena-free
+    autoDeployTrigger: "off"
+    dockerfilePath: ./ops/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true
+      - key: SEED_OPERATOR_PASSWORD
+        generateValue: true

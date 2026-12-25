@@ -310,3 +310,8 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([actorName])
 }
+
+model PrivateFile {
+  key     String @id @db.VarChar(500)
+  content Bytes
+}

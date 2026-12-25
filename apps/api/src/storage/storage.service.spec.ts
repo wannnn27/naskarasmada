@@ -23,3 +23,38 @@ it('membatasi baca dan tulis ke berkas di bawah root privat', async () => {
     await rm(temp, { recursive: true, force: true });
   }
 });
+
+it('menyimpan berkas privat di PostgreSQL tanpa fallback ke disk', async () => {
+  const privateFile = {
+    upsert: jest.fn(),
+    findUnique: jest.fn(),
+    deleteMany: jest.fn(),
+    findFirst: jest.fn(),
+  };
+  const config = {
+    storageRoot: 'unused',
+    storageDriver: 'postgres',
+  } as AppConfigService;
+  const storage = new StorageService(config, {
+    privateFile,
+  } as unknown as import('../database/prisma.service').PrismaService);
+  await storage.checkReady();
+  expect(privateFile.findFirst).toHaveBeenCalled();
+  const key = 'letters/test/doc.pdf';
+  const bytes = Buffer.from([0, 255, 9]);
+  await storage.put(key, bytes);
+  expect(privateFile.upsert.mock.calls[0][0].create).toEqual({
+    key,
+    content: new Uint8Array(bytes),
+  });
+  privateFile.findUnique.mockResolvedValueOnce({
+    content: new Uint8Array(bytes),
+  });
+  expect(await storage.get(key)).toEqual(bytes);
+  await storage.delete(key);
+  expect(privateFile.deleteMany).toHaveBeenCalledWith({ where: { key } });
+  await expect(storage.get(key)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(storage.put('../bad', bytes)).rejects.toThrow();
+  expect(privateFile.upsert).toHaveBeenCalledTimes(1);
+  expect(() => new StorageService(config)).toThrow();
+});

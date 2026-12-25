@@ -1,33 +1,43 @@
+import { PrismaService } from '../database/prisma.service';
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { AppConfigService } from '../config/app-config.service';
 
-/**
- * Private file storage. Implementasi awal memakai filesystem di luar direktori
- * public aplikasi. Kontrak method dibuat kecil agar dapat diganti adapter
- * S3-compatible tanpa mengubah domain.
- */
 @Injectable()
 export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
   private readonly root: string;
 
-  constructor(config: AppConfigService) {
+  private readonly files?: PrismaService['privateFile'];
+
+  constructor(config: AppConfigService, prisma?: PrismaService) {
+    if (config.storageDriver === 'postgres') {
+      if (!prisma?.privateFile) throw new Error('Storage PostgreSQL tidak tersedia');
+      this.files = prisma.privateFile;
+    }
     this.root = path.resolve(process.cwd(), config.storageRoot);
   }
 
   async onModuleInit(): Promise<void> {
+    if (this.files) {
+      await this.files.findFirst({ select: { key: true } });
+      return;
+    }
     await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     this.logger.log('Penyimpanan privat siap');
   }
 
-  getRoot(): string {
-    return this.root;
+  async checkReady(): Promise<void> {
+    if (this.files) {
+      await this.files.findFirst({ select: { key: true } });
+      return;
+    }
+    await fs.access(this.root, fs.constants.R_OK | fs.constants.W_OK);
   }
 
-  private async resolve(key: string): Promise<string> {
+  private normalize(key: string): string {
     const normalized = key.replace(/\\/g, '/');
     if (
       !normalized ||
@@ -37,6 +47,11 @@ export class StorageService implements OnModuleInit {
     ) {
       throw new Error('Storage key tidak valid');
     }
+    return normalized;
+  }
+
+  private async resolve(key: string): Promise<string> {
+    const normalized = this.normalize(key);
     const target = path.resolve(this.root, normalized);
     if (!target.startsWith(this.root + path.sep)) {
       throw new Error('Storage key keluar dari direktori penyimpanan');
@@ -56,6 +71,16 @@ export class StorageService implements OnModuleInit {
   }
 
   async put(key: string, content: Buffer): Promise<void> {
+    if (this.files) {
+      key = this.normalize(key);
+      const bytes = new Uint8Array(content);
+      await this.files.upsert({
+        where: { key },
+        create: { key, content: bytes },
+        update: { content: bytes },
+      });
+      return;
+    }
     const target = await this.resolve(key);
     await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     const temporary = target + '.' + randomUUID() + '.tmp';
@@ -71,10 +96,24 @@ export class StorageService implements OnModuleInit {
   }
 
   async get(key: string): Promise<Buffer> {
+    if (this.files) {
+      const row = await this.files.findUnique({
+        where: { key: this.normalize(key) },
+      });
+      if (!row)
+        throw Object.assign(new Error('Berkas tidak ditemukan'), {
+          code: 'ENOENT',
+        });
+      return Buffer.from(row.content);
+    }
     return fs.readFile(await this.resolve(key));
   }
 
   async delete(key: string): Promise<void> {
+    if (this.files) {
+      await this.files.deleteMany({ where: { key: this.normalize(key) } });
+      return;
+    }
     try {
       await fs.unlink(await this.resolve(key));
     } catch (error) {
