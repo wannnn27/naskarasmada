@@ -1,11 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ValidationPipe, type INestApplication } from '@nestjs/common';
+import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createRealtimeClient, type SealedLiveQuery } from '@neon/realtime';
-import * as argon2 from 'argon2';
-import cookieParser from 'cookie-parser';
+import { AuthService } from '../src/modules/auth/auth.service';
+import { configureHttp } from '../src/config/configure-http';
 import request from 'supertest';
 import { PrismaService } from '../src/database/prisma.service';
 
@@ -60,18 +61,17 @@ function sessionCookiesFrom(response: Response): string {
 }
 
 function deleteNeonAuthUser(repoRoot: string, userId: string): void {
-  const result = spawnSync(
-    'neon',
-    ['neon-auth', 'user', 'delete', userId],
-    {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-    },
-  );
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(userId)) {
+    record('cleanup-neon', 'fail', 'ID pengguna uji tidak valid');
+    return;
+  }
+  const result = spawnSync('neon', ['neon-auth', 'user', 'delete', userId], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
   if (result.status !== 0) {
-    const reason = (result.stderr || result.stdout || 'neon CLI tidak tersedia').trim();
-    console.warn(`Pembersihan user Neon Auth ${userId} gagal: ${reason}`);
+    record('cleanup-neon', 'fail', 'Pembersihan pengguna uji Neon Auth gagal');
   } else {
     console.log(`User uji Neon Auth ${userId} dihapus.`);
   }
@@ -112,18 +112,9 @@ async function main(): Promise<number> {
   try {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication({ logger: false });
-    app.setGlobalPrefix('api', { exclude: ['health'] });
-    app.use(cookieParser());
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-        transformOptions: { enableImplicitConversion: false },
-      }),
-    );
+    configureHttp(app);
     await app.init();
-    prisma = app.get(PrismaService);
+    prisma = app.get<PrismaService>(PrismaService);
     const server = app.getHttpServer();
 
     // 1. Postgres via Prisma (Neon pooled URL)
@@ -146,15 +137,10 @@ async function main(): Promise<number> {
     }
 
     // 2. Login API lokal (JWT + cookie + CSRF tetap dipakai)
-    const suffix = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`;
-    const password = 'RahasiaNeon12345!';
+    const suffix = randomBytes(12).toString('hex');
+    const password = randomBytes(32).toString('base64url') + 'A1';
     tempUsername = `neon_verify_${suffix}`;
-    const passwordHash = await argon2.hash(password, {
-      type: argon2.argon2id,
-      memoryCost: 19456,
-      timeCost: 2,
-      parallelism: 1,
-    });
+    const passwordHash = await AuthService.hashPassword(password);
     const tempUser = await prisma.user.create({
       data: {
         username: tempUsername,
@@ -208,7 +194,11 @@ async function main(): Promise<number> {
         const signUpResponse = await fetch(`${authBase}/sign-up/email`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Origin: origin },
-          body: JSON.stringify({ email: neonEmail, password, name: 'Neon Verify' }),
+          body: JSON.stringify({
+            email: neonEmail,
+            password: randomBytes(32).toString('base64url') + 'A1',
+            name: 'Neon Verify',
+          }),
         });
         const signUpBody = (await signUpResponse.json()) as {
           user?: { id?: string };
@@ -385,9 +375,7 @@ async function main(): Promise<number> {
           });
           await subscription.awaitRows(
             (rows) =>
-              rows.some(
-                (row) => row.id === tempLetterId && row.applicantName === updatedName,
-              ),
+              rows.some((row) => row.id === tempLetterId && row.applicantName === updatedName),
             15_000,
           );
 
@@ -407,12 +395,19 @@ async function main(): Promise<number> {
       // 7. Ringkasan pemeriksaan status terpadu lewat API admin
       try {
         const statusResponse = await agent.get('/api/neon/status').expect(200);
-        const services = (statusResponse.body as {
-          services?: Record<
-            string,
-            { ok?: boolean; enabledModels?: number; totalModels?: number; unavailableReason?: string | null }
-          >;
-        }).services;
+        const services = (
+          statusResponse.body as {
+            services?: Record<
+              string,
+              {
+                ok?: boolean;
+                enabledModels?: number;
+                totalModels?: number;
+                unavailableReason?: string | null;
+              }
+            >;
+          }
+        ).services;
         if (!services) throw new Error('Payload /api/neon/status tanpa services');
         const notOk = Object.entries(services)
           .filter(([, value]) => !value.ok)
@@ -437,6 +432,12 @@ async function main(): Promise<number> {
         await prisma.letter.deleteMany({ where: { id: tempLetterId } }).catch(() => undefined);
       }
       if (tempUserId) {
+        await prisma.user
+          .updateMany({
+            where: { id: tempUserId },
+            data: { active: false, tokenVersion: { increment: 1 } },
+          })
+          .catch(() => record('cleanup-local', 'fail', 'Penonaktifan akun uji gagal'));
         await prisma.auditLog
           .deleteMany({
             where: {
@@ -444,7 +445,9 @@ async function main(): Promise<number> {
             },
           })
           .catch(() => undefined);
-        await prisma.user.deleteMany({ where: { id: tempUserId } }).catch(() => undefined);
+        await prisma.user
+          .deleteMany({ where: { id: tempUserId } })
+          .catch(() => record('cleanup-local', 'fail', 'Penghapusan akun uji gagal'));
       }
     }
     if (app) await app.close().catch(() => undefined);

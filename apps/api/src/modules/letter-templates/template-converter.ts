@@ -1,4 +1,5 @@
-import PizZip from 'pizzip';
+import type PizZip from 'pizzip';
+import { DocxValidationError, openDocx } from './docx-archive';
 
 /**
  * Konversi template DOCX lama (Jinja/docxtpl) menjadi template Docxtemplater.
@@ -36,38 +37,41 @@ function convertXmlPart(xml: string, notes: string[]): string {
   // Beberapa pass agar tag bersarang (loop + kondisi) stabil setelah replace.
   for (let pass = 0; pass < 20 && current !== previous; pass += 1) {
     previous = current;
-    current = current.replace(JINJA_TAG_RE, (match, _scope: string | undefined, keyword: string, rest: string) => {
-      if (keyword === 'for') {
-        const parsed = /^\s*([A-Za-z_]\w*)\s+in\s+([A-Za-z_]\w*)\s*$/.exec(rest);
-        if (!parsed) {
+    current = current.replace(
+      JINJA_TAG_RE,
+      (match, _scope: string | undefined, keyword: string, rest: string) => {
+        if (keyword === 'for') {
+          const parsed = /^\s*([A-Za-z_]\w*)\s+in\s+([A-Za-z_]\w*)\s*$/.exec(rest);
+          if (!parsed) {
+            throw new TemplateConversionError(
+              `Tag loop tidak dikenali: ${match.trim()}. Gunakan "{%tr for item in people %}".`,
+            );
+          }
+          blocks.push({ kind: 'loop', expression: parsed[2] });
+          notes.push(`loop ${parsed[2]} (${parsed[1]})`);
+          return `{{#${parsed[2]}}}`;
+        }
+        if (keyword === 'if') {
+          const condition = rest.trim().split(/\s+/)[0];
+          if (!/^[A-Za-z_]\w*$/.test(condition)) {
+            throw new TemplateConversionError(
+              `Kondisi tidak dikenali: ${match.trim()}. Hanya nama variabel tunggal yang didukung.`,
+            );
+          }
+          blocks.push({ kind: 'condition', expression: condition });
+          notes.push(`kondisi ${condition}`);
+          return `{{#${condition}}}`;
+        }
+        const expectedKind = keyword === 'endfor' ? 'loop' : 'condition';
+        const open = blocks.pop();
+        if (!open || open.kind !== expectedKind) {
           throw new TemplateConversionError(
-            `Tag loop tidak dikenali: ${match.trim()}. Gunakan "{%tr for item in people %}".`,
+            `Tag penutup ${match.trim()} tidak memiliki pembuka yang sesuai.`,
           );
         }
-        blocks.push({ kind: 'loop', expression: parsed[2] });
-        notes.push(`loop ${parsed[2]} (${parsed[1]})`);
-        return `{{#${parsed[2]}}}`;
-      }
-      if (keyword === 'if') {
-        const condition = rest.trim().split(/\s+/)[0];
-        if (!/^[A-Za-z_]\w*$/.test(condition)) {
-          throw new TemplateConversionError(
-            `Kondisi tidak dikenali: ${match.trim()}. Hanya nama variabel tunggal yang didukung.`,
-          );
-        }
-        blocks.push({ kind: 'condition', expression: condition });
-        notes.push(`kondisi ${condition}`);
-        return `{{#${condition}}}`;
-      }
-      const expectedKind = keyword === 'endfor' ? 'loop' : 'condition';
-      const open = blocks.pop();
-      if (!open || open.kind !== expectedKind) {
-        throw new TemplateConversionError(
-          `Tag penutup ${match.trim()} tidak memiliki pembuka yang sesuai.`,
-        );
-      }
-      return `{{/${open.expression}}}`;
-    });
+        return `{{/${open.expression}}}`;
+      },
+    );
   }
 
   if (blocks.length > 0) {
@@ -104,8 +108,11 @@ function convertXmlPart(xml: string, notes: string[]): string {
 
   // Docxtemplater tidak memangkas spasi di dalam tag: `{{ nama }}` akan dicari
   // sebagai key " nama ". Normalisasi menjadi `{{nama}}`.
-  current = current.replace(/\{\{\s*([^{}]*?)\s*\}\}/g, (_match, inner: string) => {
+  current = current.replace(/\{\{([^{}]*)\}\}/g, (_match, inner: string) => {
     const trimmed = inner.trim();
+    if (trimmed.startsWith('@') || Object.hasOwn(Object.prototype, trimmed)) {
+      throw new TemplateConversionError('Tag XML mentah atau properti internal tidak diizinkan');
+    }
     return trimmed ? `{{${trimmed}}}` : '';
   });
 
@@ -126,14 +133,10 @@ export interface CompileTemplateResult {
 export function compileTemplate(source: Buffer): CompileTemplateResult {
   let zip: PizZip;
   try {
-    zip = new PizZip(source);
-  } catch {
-    throw new TemplateConversionError('Berkas DOCX tidak dapat dibuka (ZIP rusak)');
-  }
-
-  const documentPart = zip.files['word/document.xml'];
-  if (!documentPart) {
-    throw new TemplateConversionError('Struktur DOCX tidak memiliki word/document.xml');
+    zip = openDocx(source);
+  } catch (error) {
+    if (error instanceof DocxValidationError) throw new TemplateConversionError(error.message);
+    throw error;
   }
 
   const notes: string[] = [];

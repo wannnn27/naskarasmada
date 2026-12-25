@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 180" fill="none">
+  <defs>
+    <path id="wave" d="M0 130C110 160 127 28 235 71S349 121 430 51"/>
+  </defs>
+  <g stroke="#b1d8ff" opacity=".36">
+    <use href="#wave" y="-16"/><use href="#wave" y="-8"/><use href="#wave"/>
+    <use href="#wave" y="8"/><use href="#wave" y="16"/>
+  </g>
+  <g transform="translate(130 18) rotate(-9 83 75)">
+    <path fill="#082738" d="M5 70L88 10l83 60v88H5z"/>
+    <path fill="#2564bd" d="M0 63L83 3l83 60v88H0z"/>
+    <rect x="18" y="10" width="130" height="130" rx="4" fill="#fffef6"/>
+    <path fill="#2154b3" d="M34 24h16v10q-1 6-8 8-7-2-8-8z"/>
+    <path d="M38 30l4 2 4-2v5l-4 2-4-2z" fill="#ffcf69"/>
+    <path stroke="#214861" stroke-width="4" d="M57 28h66"/>
+    <path stroke="#71929b" stroke-width="2" d="M57 36h48M33 48h100"/>
+    <path stroke="#b7cccf" stroke-width="3" d="M34 62h98M34 72h87M34 82h97"/>
+    <path fill="#90caff" d="M0 63l83 52 83-52v88H0z"/>
+    <path fill="#559cf0" d="M0 151l83-54 83 54z"/>
+    <path stroke="#c6e4ff" d="M1 150l82-53 82 53"/>
+    <circle cx="83" cy="107" r="15" fill="#ffcd69"/>
+    <circle cx="83" cy="107" r="11" stroke="#bf7524"/>
+    <path stroke="#714715" stroke-width="2" d="M77 107l4 4 8-9"/>
+  </g>
+  <g transform="translate(315 38) rotate(15)" stroke="#ffcf76">
+    <rect width="44" height="54" stroke-width="4" stroke-dasharray="3 2"/>
+    <path d="M6 6h32v42H6zM11 40h22M13 36h18M16 33V23m6 10V23m6 10V23M11 21l11-8 11 8z"/>
+  </g>
+</svg>

@@ -93,7 +93,8 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
       setDeactivateTarget(null);
       invalidate();
     },
-    onError: (error) => toast.error('Gagal menonaktifkan kode arsip.', { description: errorMessage(error) }),
+    onError: (error) =>
+      toast.error('Gagal menonaktifkan kode arsip.', { description: errorMessage(error) }),
   });
 
   const openCreate = () => {
@@ -180,7 +181,10 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Kode arsip belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Kode arsip belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
           <EmptyState
@@ -203,15 +207,20 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
                 <TBody>
                   {query.data.items.map((code) => (
                     <TR key={code.kode}>
-                      <TD className="whitespace-nowrap font-mono font-semibold text-ink">{code.kode}</TD>
-                      <TD>{code.keterangan}</TD>
-                      <TD>
+                      <TD
+                        data-label="Kode"
+                        className="whitespace-nowrap font-mono font-semibold text-ink"
+                      >
+                        {code.kode}
+                      </TD>
+                      <TD data-label="Keterangan">{code.keterangan}</TD>
+                      <TD data-label="Status">
                         <Badge variant={code.active ? 'success' : 'warning'}>
                           {code.active ? 'Aktif' : 'Nonaktif'}
                         </Badge>
                       </TD>
                       {canEdit ? (
-                        <TD>
+                        <TD data-label="Aksi">
                           <div className="flex items-center justify-end gap-1">
                             <Button variant="secondary" size="sm" onClick={() => openEdit(code)}>
                               <Pencil className="h-3.5 w-3.5" /> Ubah
@@ -255,7 +264,10 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
           </DialogHeader>
           <DialogBody className="space-y-4">
             {serverError ? (
-              <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+              <p
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+              >
                 {serverError}
               </p>
             ) : null}
@@ -265,12 +277,16 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
               </Label>
               <Input
                 id="code-kode"
+                readOnly={!!editing}
                 value={form.kode}
                 maxLength={40}
                 placeholder="000 atau 00.1.2"
                 onChange={(event) => set('kode', event.target.value)}
               />
-              <FieldHint>Angka dengan pemisah titik. Mengubah kode dapat memengaruhi referensi.</FieldHint>
+              <FieldHint>
+                Angka dengan pemisah titik. Kode tersimpan bersifat tetap. Untuk penggantian, buat
+                kode baru.
+              </FieldHint>
               <FieldError>{errors.kode}</FieldError>
             </div>
             <div>
@@ -296,7 +312,11 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
             </label>
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={save.isPending}>
+            <Button
+              variant="secondary"
+              onClick={() => setDialogOpen(false)}
+              disabled={save.isPending}
+            >
               Batal
             </Button>
             <Button onClick={submit} disabled={save.isPending}>
@@ -315,8 +335,8 @@ export function ArchiveCodesTab({ canEdit }: { canEdit: boolean }) {
         title="Nonaktifkan kode arsip?"
         description={
           <>
-            Kode <strong>{deactivateTarget?.kode}</strong> tidak akan tersedia untuk surat baru. Surat lama
-            tetap utuh.
+            Kode <strong>{deactivateTarget?.kode}</strong> tidak akan tersedia untuk surat baru.
+            Surat lama tetap utuh.
           </>
         }
         confirmLabel="Nonaktifkan"

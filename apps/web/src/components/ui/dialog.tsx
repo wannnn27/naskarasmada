@@ -6,8 +6,6 @@ import { Button } from './button';
 import { cn } from '@/lib/utils';
 
 export const Dialog = DialogPrimitive.Root;
-export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({
   className,
@@ -19,7 +17,7 @@ export function DialogContent({
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/45 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out" />
       <DialogPrimitive.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 max-h-[92vh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-card shadow-panel focus:outline-none',
+          'fixed left-1/2 top-1/2 z-50 max-h-[92dvh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-line bg-card shadow-panel focus:outline-none',
           className,
         )}
         {...props}
@@ -37,7 +35,7 @@ export function DialogContent({
 }
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('border-b border-line px-6 py-4 pr-14', className)} {...props} />;
+  return <div className={cn('border-b border-line bg-gradient-to-r from-brand-soft to-white px-6 py-4 pr-14', className)} {...props} />;
 }
 
 export function DialogTitle({
@@ -45,10 +43,7 @@ export function DialogTitle({
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
   return (
-    <DialogPrimitive.Title
-      className={cn('text-base font-bold text-ink', className)}
-      {...props}
-    />
+    <DialogPrimitive.Title className={cn('text-base font-bold text-ink', className)} {...props} />
   );
 }
 
@@ -65,13 +60,16 @@ export function DialogDescription({
 }
 
 export function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('px-6 py-5', className)} {...props} />;
+  return <div className={cn('px-4 py-4 sm:px-6 sm:py-5', className)} {...props} />;
 }
 
 export function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-3', className)}
+      className={cn(
+        'sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-card px-4 py-3 sm:px-6',
+        className,
+      )}
       {...props}
     />
   );

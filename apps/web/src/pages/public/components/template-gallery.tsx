@@ -1,34 +1,54 @@
-import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
+import { ArrowRight, Building2, CheckCircle2, GraduationCap, Presentation, Search, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { TemplateIcon } from './template-icon';
 import type { Category, LetterTemplate } from '@/lib/types';
-import { categoryLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-const CATEGORIES: Array<{ key: Category; label: string }> = [
-  { key: 'GURU', label: 'Guru & Staff' },
-  { key: 'MURID', label: 'Siswa / Murid' },
-  { key: 'UMUM', label: 'Umum / Eksternal' },
+const CATEGORIES: Array<{ key: Category; label: string; icon: LucideIcon }> = [
+  { key: 'GURU', icon: Presentation, label: 'Guru & Staf' },
+  { key: 'MURID', icon: GraduationCap, label: 'Siswa / Murid' },
+  { key: 'UMUM', icon: Building2, label: 'Umum / Eksternal' },
 ];
+
+const iconColors: Record<string, string> = {
+  microphone: 'text-violet-700',
+  award: 'text-violet-700',
+  'calendar-minus': 'text-violet-700',
+  envelope: 'text-teal-700',
+  'user-nurse': 'text-teal-700',
+  'user-graduate': 'text-teal-700',
+  'envelope-open-text': 'text-teal-700',
+  medal: 'text-amber-800',
+  'file-signature': 'text-amber-800',
+};
 
 export function TemplateGallery({
   templates,
+  isStaff,
   selectedKey,
   category,
   onCategoryChange,
   onSelect,
 }: {
   templates: LetterTemplate[];
+  isStaff: boolean;
   selectedKey: string | null;
   category: Category;
   onCategoryChange: (category: Category) => void;
   onSelect: (template: LetterTemplate) => void;
 }) {
   const [filter, setFilter] = React.useState('');
+  const changeCategory = (next: Category) => {
+    setFilter('');
+    onCategoryChange(next);
+  };
   const term = filter.trim().toLowerCase();
 
+  const categories = CATEGORIES.filter((item) =>
+    templates.some((template) => template.category === item.key),
+  );
   const byCategory = templates.filter((template) => template.category === category);
   const visible = byCategory.filter(
     (template) =>
@@ -40,25 +60,45 @@ export function TemplateGallery({
   return (
     <div>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Kategori personel">
-          {CATEGORIES.map((item) => {
+        <div
+          className="flex flex-wrap gap-1 xl:gap-3"
+          role="tablist"
+          aria-label="Kategori personel"
+        >
+          {categories.map((item, index) => {
             const count = templates.filter((template) => template.category === item.key).length;
             return (
               <button
                 key={item.key}
                 type="button"
                 role="tab"
+                id={'category-' + item.key}
+                aria-controls="template-list"
+                tabIndex={category === item.key ? 0 : -1}
+                onKeyDown={(event) => {
+                  const next = {
+                    ArrowRight: (index + 1) % categories.length,
+                    ArrowLeft: (index + categories.length - 1) % categories.length,
+                    Home: 0,
+                    End: categories.length - 1,
+                  }[event.key];
+                  if (next === undefined) return;
+                  event.preventDefault();
+                  event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+                  changeCategory(categories[next].key);
+                }}
                 aria-selected={category === item.key}
-                onClick={() => onCategoryChange(item.key)}
+                onClick={() => changeCategory(item.key)}
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors',
+                  'inline-flex items-center gap-2 border-b-[3px] px-2 py-2 text-sm font-semibold transition-colors',
                   category === item.key
-                    ? 'bg-white text-brand shadow-card'
-                    : 'text-ink-secondary hover:text-ink',
+                    ? 'border-brand text-brand'
+                    : 'border-transparent text-ink-secondary hover:text-ink',
                 )}
               >
+                <item.icon className="h-4 w-4" aria-hidden="true" />
                 {item.label}
-                <span className="rounded-full bg-brand-soft px-1.5 text-[10.5px] font-bold text-brand">
+                <span className="rounded-md bg-blue-100 px-1.5 text-xs font-bold text-brand-dark">
                   {count}
                 </span>
               </button>
@@ -66,7 +106,7 @@ export function TemplateGallery({
           })}
         </div>
 
-        <div className="relative w-full lg:max-w-xs">
+        <div className="relative w-full lg:max-w-[28%]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
           <Input
             value={filter}
@@ -79,62 +119,74 @@ export function TemplateGallery({
         </div>
       </div>
 
-      {visible.length === 0 ? (
-        <p className="mt-5 rounded-lg border border-brand-border bg-brand-soft px-4 py-3 text-[13px] text-brand">
-          Tidak ada jenis surat yang cocok pada kategori ini.
-        </p>
-      ) : (
-        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" role="tabpanel">
-          {visible.map((template) => {
-            const selected = template.key === selectedKey;
-            return (
-              <button
-                key={template.key}
-                type="button"
-                onClick={() => onSelect(template)}
-                aria-pressed={selected}
-                className={cn(
-                  'group flex h-full flex-col rounded-xl border bg-card p-4 text-left transition-all',
-                  selected
-                    ? 'border-brand shadow-[0_0_0_2px_rgba(29,78,216,0.14)]'
-                    : 'border-line shadow-card hover:-translate-y-0.5 hover:border-brand-border hover:shadow-float',
-                )}
-              >
-                <span className="flex items-start justify-between gap-2">
-                  <span
-                    className={cn(
-                      'inline-flex h-10 w-10 items-center justify-center rounded-xl',
-                      selected ? 'bg-brand text-white' : 'bg-brand-soft text-brand',
-                    )}
-                  >
-                    <TemplateIcon name={template.icon} className="h-5 w-5" />
+      <div id="template-list" role="tabpanel" aria-labelledby={'category-' + category}>
+        {!isStaff && category !== 'UMUM' && (
+          <p className="mt-4 rounded-lg bg-brand-soft px-4 py-3 text-sm text-brand">
+            Untuk mengajukan surat ini, sampaikan jenis surat, tujuan, dan tanggal yang diperlukan kepada Tata Usaha.
+          </p>
+        )}
+        {visible.length === 0 ? (
+          <p className="mt-5 rounded-lg border border-brand-border bg-brand-soft px-4 py-3 text-sm text-brand">
+            Tidak ada jenis surat yang cocok pada kategori ini.
+          </p>
+        ) : (
+          <div className="mt-4 grid gap-3 lg:grid-cols-3 xl:gap-5">
+            {visible.map((template) => {
+              const row = cn(
+                'letter-option flex w-full items-center gap-3 rounded-xl px-3 py-3 sm:gap-4 sm:px-4 lg:flex-col lg:items-start lg:gap-3 lg:p-5',
+                iconColors[template.icon ?? ''] ?? 'text-brand',
+              );
+              const icon = (
+                <>
+                  <TemplateIcon name={template.icon} className="letter-watermark hidden" />
+                  <span className="letter-symbol grid h-12 w-10 shrink-0 place-items-center rounded-md">
+                    <TemplateIcon name={template.icon} className="h-5 w-5 text-white" />
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    <Badge variant={template.isBuiltin ? 'neutral' : 'violet'}>
-                      {template.isBuiltin ? categoryLabel(template.category) : 'Template Admin'}
-                    </Badge>
-                    {selected ? <CheckCircle2 className="h-4 w-4 text-brand" aria-label="Terpilih" /> : null}
-                  </span>
-                </span>
-
-                <span className="mt-3 block text-sm font-bold text-ink">{template.label}</span>
-                <span className="mt-1 block flex-1 text-[12.5px] leading-relaxed text-ink-muted">
-                  {template.description}
-                </span>
-
-                <span
-                  className={cn(
-                    'mt-3 inline-flex items-center gap-1 text-[12px] font-bold',
-                    selected ? 'text-brand' : 'text-ink-secondary group-hover:text-brand',
-                  )}
+                </>
+              );
+              if (!isStaff && (template.category !== 'UMUM' || template.personMode !== 'NONE')) {
+                return (
+                  <article key={template.key} className={row}>
+                    {icon}
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere] lg:w-full">
+                      <h3 className="font-bold text-ink lg:text-lg">{template.label}</h3>
+                      <p className="mt-1 text-sm text-ink-secondary">{template.description}</p>
+                      <p className="mt-2 text-sm font-semibold">Dilayani Tata Usaha</p>
+                    </div>
+                  </article>
+                );
+              }
+              const selected = template.key === selectedKey;
+              return (
+                <button
+                  key={template.key}
+                  type="button"
+                  onClick={() => onSelect(template)}
+                  aria-pressed={selected}
+                  className={cn(row, 'text-left transition-colors')}
                 >
-                  {selected ? 'Template terpilih' : 'Pilih Template'} <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+                  {icon}
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere] lg:w-full">
+                    <span className="block font-bold text-ink lg:text-lg">
+                      {template.label}
+                      {!template.isBuiltin && <Badge variant="violet">Template Admin</Badge>}
+                    </span>
+                    <span className="mt-1 block text-sm leading-relaxed text-ink-secondary">
+                      {template.description}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-sm font-semibold lg:mt-auto">
+                    <span className="sr-only sm:not-sr-only">
+                      {selected ? 'Template terpilih' : 'Pilih Template'}
+                    </span>
+                    {selected ? <CheckCircle2 size={19} /> : <ArrowRight size={18} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

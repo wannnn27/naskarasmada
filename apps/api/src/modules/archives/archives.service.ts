@@ -1,19 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { PaginationQueryDto, paginated } from '../../common/dto/pagination.dto';
+import { ArchiveQueryDto } from './dto/archive-query.dto';
+import { paginated } from '../../common/dto/pagination.dto';
 import { formatWibTimestamp, normalizeText } from '../../common/utils/date';
-
-export interface ArchiveQuery extends PaginationQueryDto {
-  q?: string;
-  format?: 'DOCX' | 'PDF';
-}
 
 @Injectable()
 export class ArchivesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(query: ArchiveQuery) {
+  async list(query: ArchiveQueryDto) {
     const where: Prisma.ArchiveFileWhereInput = {};
     const q = normalizeText(query.q);
     if (query.format) where.format = query.format;

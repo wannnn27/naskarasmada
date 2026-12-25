@@ -2,8 +2,12 @@
  * QA konversi template: kompilasi 13 template lama, render dengan data
  * sintetis, lalu periksa sisa tag dan hasil loop tabel.
  *
- * Jalankan: npx tsx scripts/qa-templates.ts
+ * Jalankan: npm run qa:templates -w @esurat/api
  */
+import { ConfigService } from '@nestjs/config';
+import { AppConfigService } from '../src/config/app-config.service';
+import type { Env } from '../src/config/env.validation';
+import { PdfService } from '../src/modules/letters/pdf.service';
 import { promises as fs } from 'fs';
 import path from 'path';
 import Docxtemplater from 'docxtemplater';
@@ -98,6 +102,10 @@ function buildContext(definition: (typeof BUILTIN_TEMPLATES)[number], withNip: b
 }
 
 async function main(): Promise<void> {
+  const outputDir = process.env.QA_OUTPUT;
+  const pdf = new PdfService(new AppConfigService(new ConfigService<Env, true>()));
+  const requirePdf = process.env.REQUIRE_PDF === '1';
+  if (outputDir) await fs.mkdir(outputDir, { recursive: true });
   let failures = 0;
   for (const definition of BUILTIN_TEMPLATES) {
     const assetPath = path.resolve(__dirname, '..', 'assets', 'templates', definition.templateFile);
@@ -115,13 +123,30 @@ async function main(): Promise<void> {
         nullGetter: () => '',
       });
       doc.render(buildContext(definition, withNip));
-      const output = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
+      const output = doc
+        .getZip()
+        .generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
       const text = extractText(output);
+      const name = definition.key + (withNip ? '-nip' : '-tanpa-nip');
+      if (outputDir) await fs.writeFile(path.join(outputDir, name + '.docx'), output);
+      if (requirePdf) {
+        const bytes = await pdf.convert(output, definition.key);
+        if (!bytes.subarray(-1024).includes('%%EOF')) problems.push('PDF terpotong');
+        if (outputDir) await fs.writeFile(path.join(outputDir, name + '.pdf'), bytes);
+      }
 
       if (text.includes('{{') || text.includes('{%')) problems.push('masih ada tag tersisa');
       if (definition.personMode === 'MULTIPLE') {
+        const rows =
+          new PizZip(output)
+            .file('word/document.xml')!
+            .asText()
+            .match(/<w:tr\b[\s\S]*?<\/w:tr>/g) ?? [];
+        if (rows.some((row) => !row.replace(/<[^>]+>/g, '').trim()))
+          problems.push('baris tabel kosong setelah render');
         if (!text.includes(PEOPLE[0].nama)) problems.push('personel pertama tidak muncul');
-        if (!text.includes(PEOPLE[1].nama)) problems.push('personel kedua tidak muncul (loop baris gagal)');
+        if (!text.includes(PEOPLE[1].nama))
+          problems.push('personel kedua tidak muncul (loop baris gagal)');
       }
       if (definition.personMode !== 'NONE' && !text.includes(PEOPLE[0].nama)) {
         problems.push('nama personel tidak muncul');

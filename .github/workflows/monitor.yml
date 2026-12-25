@@ -1,0 +1,29 @@
+name: Monitoring SIPENA
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: vars.SIPENA_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ops
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pantau halaman, liveness dan readiness
+        env:
+          SIPENA_ORIGIN: ${{ vars.SIPENA_MONITOR_ORIGIN }}
+        run: |
+          for attempt in 1 2 3; do
+            node ops/probe.mjs && exit 0
+            sleep 10
+          done
+          exit 1

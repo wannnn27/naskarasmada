@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
-import { ApiError, ensureCsrf, request } from '@/lib/api';
+import { ApiError, ensureCsrf, request, setSessionCsrf } from '@/lib/api';
 import type { SessionUser } from '@/lib/types';
 
 interface SessionContextValue {
@@ -40,9 +40,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const setUser = React.useCallback(
     (user: SessionUser | null) => {
       queryClient.setQueryData(['session'], user);
+      if (!user) {
+        setSessionCsrf(null);
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' });
+        queryClient.getMutationCache().clear();
+      }
     },
     [queryClient],
   );
+
+  React.useEffect(() => {
+    function expire() {
+      if (!queryClient.getQueryData(['session'])) return;
+      setUser(null);
+    }
+    window.addEventListener('sipena:unauthorized', expire);
+    return () => window.removeEventListener('sipena:unauthorized', expire);
+  }, [queryClient, setUser]);
 
   const refresh = React.useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['session'] });
@@ -53,10 +67,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await request('/auth/logout', { method: 'POST' });
     } finally {
       setUser(null);
-      queryClient.clear();
       await ensureCsrf(true).catch(() => undefined);
     }
-  }, [queryClient, setUser]);
+  }, [setUser]);
 
   const user = session.data ?? null;
 

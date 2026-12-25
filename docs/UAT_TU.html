@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uji penerimaan Tata Usaha · SIPENA</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:24px;max-width:1050px;background:#f2f6fa;color:#11253d;font:16px/1.55 system-ui}main,header,footer{background:white;border:1px solid #ccd8e6;padding:22px;border-radius:12px;margin:14px 0}header{border-top:6px solid #164f99}h1,h2{line-height:1.2}p{max-width:82ch}strong{color:#174c86}label{display:block;font-weight:600}input,textarea,select,button{font:inherit;color:inherit;border:1px solid #79889d;padding:9px;border-radius:6px;background:white;width:100%}button{cursor:pointer;width:auto;background:#164f99;color:white;border:none;padding:10px 18px}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #117b85}section,.fields{display:grid;grid-template-columns:2fr 1fr 1.5fr;gap:16px;padding:16px 0;border-bottom:1px solid #dce5ed}section p{margin:4px 0}nav{position:sticky;top:0;z-index:1;background:#11253d;color:white;padding:12px;text-align:center;border-radius:7px}textarea{resize:vertical;min-height:84px}small{display:block}.buttons{display:flex;flex-wrap:wrap;gap:8px}aside{padding:12px;background:#fff1ce;color:#653900;border-radius:7px}section[data-value="Gagal"]{border-left:4px solid #a22121;padding-left:10px}
+@media(max-width:720px){section,.fields{grid-template-columns:1fr}body{padding:8px}main,header,footer{padding:14px}}
+@media print{body{padding:0;background:white;font:11pt/1.3 sans-serif}nav{position:static;color:black}section,footer,.fields{break-inside:avoid}section,.fields{grid-template-columns:2fr 1fr 1.5fr}.buttons,input,textarea,select{display:none}header,main,footer{padding:8px;border:none}output{white-space:pre-wrap;overflow-wrap:anywhere}}
+@media screen{output{display:none}}
+</style>
+<header><strong>SMAN 2 WONOSARI · SIPENA · LATIHAN</strong><h1>Uji penerimaan Tata Usaha</h1>
+<p>Gunakan dua akun latihan di profil browser terpisah. Buka lingkungan staging yang ditunjuk pengelola. Pastikan banner latihan terlihat. Siapkan Word, pembaca PDF dan printer TU.</p>
+<aside>Gunakan data fiktif. Jangan menyalin sandi, nama siswa, NIP atau dokumen asli ke formulir ini. Hentikan uji jika data nyata terlihat, nomor ganda terbit, akses melampaui peran, atau dokumen salah orang.</aside>
+<div class="fields"><label>Inisial penguji<input id="who" maxlength="30"></label><label>Tanggal uji<input id="date" type="date"></label><label>Versi dan perangkat<input id="device" maxlength="90"></label></div>
+<p>Isian hanya berada di tab ini. Unduh CSV atau cetak sebelum menutup atau memuat ulang halaman. Catat kode temuan dan langkah singkat untuk mengulang masalah.</p></header>
+<nav aria-live="polite" id="progress"></nav>
+<main><h2>Alur kerja sehari-hari</h2><div id="cases"></div></main>
+<footer><h2>Keputusan koordinator TU</h2>
+<p>Semua skenario wajib lulus. Jika ada kegagalan, ulangi setelah perbaikan. Persetujuan ini hanya untuk hasil UAT. Rilis produksi tetap memerlukan pemeriksaan teknis.</p>
+<label>Tindak lanjut, penanggung jawab dan tenggat<textarea id="follow"></textarea></label>
+<p>Paraf penguji __________________ &nbsp; Paraf koordinator __________________</p>
+<div class="buttons"><button id="export">Unduh hasil CSV</button><button id="print">Cetak atau simpan PDF</button></div></footer>
+<script>
+const scenarios=[
+['Pengunjung','Buka halaman utama dan coba masuk ke riwayat tanpa sesi.','Layanan publik ditutup. Data master dan riwayat tidak tampil.'],
+['Operator','Masuk dengan sandi awal, ganti sandi, lalu masuk lagi.','Perubahan sandi wajib. Dashboard terbuka sesudah login ulang.'],
+['Operator','Periksa menu dan buka /admin/pengguna lewat alamat.','Akun, audit dan arsip admin tidak dapat dikelola operator.'],
+['Operator','Cari GURU PENGUJIAN dan buat draf izin. Isi tanggal selesai sebelum mulai.','Pesan kesalahan terlihat. Isian lain tetap ada dan surat belum terbit.'],
+['Operator','Perbaiki tanggal, periksa ringkasan dan unduh Word. Catat nomor latihan.','Identitas, tanggal, penandatangan dan nomor /UAT/ benar.'],
+['Operator','Cari nomor tadi di Riwayat, buka Detail dan unduh ulang Word serta PDF.','Nomor dan isi tetap sama. Hanya satu catatan penerbitan.'],
+['Operator','Pilih dua siswa fiktif untuk surat rekomendasi. Periksa kedua baris tabel.','Tidak ada orang tertukar, tag tersisa atau baris kosong tambahan.'],
+['Operator','Isi surat pengantar umum untuk tujuan UJI TU. Periksa hasil hari ini.','Dashboard dan riwayat menunjukkan surat serta tanggal WIB yang sama.'],
+['Admin','Periksa arsip dan ekspor riwayat dengan filter hari ini.','Nomor dan status sesuai layar. CSV dapat dibuka dengan satu baris judul.'],
+['Admin','Batalkan satu surat latihan dengan alasan UJI BATAL lalu tinjau log.','Status berubah, jejak tetap ada dan nomor tidak digunakan kembali.'],
+['Admin','Tambahkan data fiktif, koreksi dan nonaktifkan. Periksa pilihan surat baru.','Data nonaktif tidak dapat dipilih untuk surat baru. Surat lama tetap utuh.'],
+['Admin','Periksa riwayat versi template dan unduh versi terdahulu jika tersedia.','Versi aktif jelas dan unduhan sesuai pilihan. Hindari sinkronisasi massal.'],
+['Admin','Buat operator latihan tambahan, uji reset sandi lalu nonaktifkan.','Sandi sementara wajib diganti dan akun nonaktif tidak dapat masuk.'],
+['Keduanya','Gunakan keyboard untuk membuka menu, filter dan dialog. Coba layar ponsel.','Fokus terlihat, Escape menutup dialog, tombol dan data tetap terbaca.'],
+['Keduanya','Keluar lalu tekan tombol kembali dan buka lagi halaman staf.','Akses data membutuhkan login ulang.'],
+...['Cuti guru','Dispensasi murid','Izin guru','Izin murid','Permohonan penceramah','Sakit guru','Keterangan guru','Keterangan kehilangan murid','Pengantar cuti guru','Pengantar umum','Rekomendasi murid','Tugas guru','Undangan umum'].map(t=>['Cetak · '+t,'Bandingkan contoh Word dan PDF dengan serta tanpa NIP. Cetak di kertas uji bertanda LATIHAN.','Kop, nama, nomor, tanggal, margin, tabel dan blok tanda tangan sesuai. Periksa juga nama panjang.'])
+];
+const el=id=>document.getElementById(id);
+scenarios.forEach(([role,step,expected],i)=>{
+ const item=document.createElement('section');
+ item.innerHTML='<div><strong>U'+String(i+1).padStart(2,'0')+' · '+role+'</strong><p>'+step+'</p><small>'+expected+'</small></div><label>Hasil<select><option>Belum diuji</option><option>Lulus</option><option>Gagal</option><option>Terhambat</option></select></label><label>Catatan<textarea maxlength="600"></textarea></label>';
+ el('cases').append(item);
+});
+const items=[...document.querySelectorAll('section')];
+function refresh(){
+ const results=items.map(item=>item.dataset.value=item.querySelector('select').value);
+ const count=s=>results.filter(r=>r===s).length;
+ el('progress').textContent=count('Lulus')+' / '+items.length+' lulus · '+count('Gagal')+' gagal · '+count('Terhambat')+' terhambat · '+count('Belum diuji')+' belum diuji';
+}
+document.addEventListener('change',refresh);refresh();
+el('print').onclick=()=>window.print();
+window.onbeforeprint=()=>{
+ document.querySelectorAll('output').forEach(n=>n.remove());
+ document.querySelectorAll('textarea,input,select').forEach(n=>{
+ const out=document.createElement('output');out.textContent=n.value||'________________';n.after(out);
+ });
+};
+el('export').onclick=()=>{
+ const rows=[['Penguji',el('who').value],['Tanggal',el('date').value],['Perangkat',el('device').value],['Tindak lanjut',el('follow').value],['No','Peran','Langkah','Harapan','Hasil','Catatan'],...items.map((n,i)=>[i+1,...scenarios[i],n.querySelector('select').value,n.querySelector('textarea').value])];
+ const quote=value=>{let s=String(value);if(/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download='SIPENA-UAT.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+</script></html>

@@ -1,3 +1,4 @@
+import { wibToday } from '../../common/utils/date';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
@@ -19,8 +20,9 @@ export class AuditLogsService {
     if (entityType) where.entityType = entityType;
     if (query.start || query.end) {
       const start = query.start?.slice(0, 10) ?? '2000-01-01';
-      const end = query.end?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+      const end = query.end?.slice(0, 10) ?? wibToday();
       try {
+        if (start > end) throw new BadRequestException('Tanggal awal melebihi tanggal akhir');
         const range = wibDayRange(start, end);
         where.createdAt = { gte: range.start, lt: range.end };
       } catch {
@@ -32,7 +34,7 @@ export class AuditLogsService {
       this.prisma.auditLog.count({ where }),
       this.prisma.auditLog.findMany({
         where,
-        orderBy: { createdAt: query.order },
+        orderBy: [{ createdAt: query.order }, { id: query.order }],
         skip: (query.page - 1) * query.perPage,
         take: query.perPage,
       }),

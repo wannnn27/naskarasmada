@@ -13,34 +13,42 @@ import { request } from '@/lib/api';
 import { toQuery, useDebouncedValue } from '@/lib/query';
 import type { AuditLogEntry, Paginated } from '@/lib/types';
 
-const ACTIONS = [
-  'AUTH_LOGIN_SUCCEEDED',
-  'AUTH_LOGIN_FAILED',
-  'AUTH_LOGOUT',
-  'AUTH_PASSWORD_CHANGED',
-  'USER_CREATED',
-  'USER_UPDATED',
-  'USER_PASSWORD_RESET',
-  'EMPLOYEE_CREATED',
-  'EMPLOYEE_UPDATED',
-  'STUDENT_CREATED',
-  'STUDENT_UPDATED',
-  'ARCHIVE_CODE_CREATED',
-  'ARCHIVE_CODE_UPDATED',
-  'TEMPLATE_CREATED',
-  'TEMPLATE_VERSION_CREATED',
-  'TEMPLATE_ACTIVATED',
-  'TEMPLATE_DEACTIVATED',
-  'TEMPLATE_DOWNLOADED',
-  'LETTER_GENERATED',
-  'LETTER_FAILED',
-  'LETTER_CANCELLED',
-  'LETTER_EXPORTED',
-  'ARCHIVE_DOWNLOADED',
-  'MIGRATION_RUN',
-];
+const ACTIONS: Record<string, string> = {
+  AUTH_LOGIN_SUCCEEDED: 'Login berhasil',
+  AUTH_LOGIN_FAILED: 'Login gagal',
+  AUTH_LOGOUT: 'Keluar',
+  AUTH_PASSWORD_CHANGED: 'Password diubah',
+  USER_CREATED: 'Akun dibuat',
+  USER_UPDATED: 'Akun diubah',
+  USER_PASSWORD_RESET: 'Password direset',
+  EMPLOYEE_CREATED: 'Pegawai ditambah',
+  EMPLOYEE_UPDATED: 'Pegawai diubah',
+  STUDENT_CREATED: 'Siswa ditambah',
+  STUDENT_UPDATED: 'Siswa diubah',
+  ARCHIVE_CODE_CREATED: 'Kode arsip dibuat',
+  ARCHIVE_CODE_UPDATED: 'Kode arsip diubah',
+  TEMPLATE_CREATED: 'Template dibuat',
+  TEMPLATE_VERSION_CREATED: 'Versi baru',
+  TEMPLATE_ACTIVATED: 'Template aktif',
+  TEMPLATE_DEACTIVATED: 'Template nonaktif',
+  TEMPLATE_DOWNLOADED: 'Template diunduh',
+  LETTER_GENERATED: 'Surat terbit',
+  LETTER_FAILED: 'Surat gagal',
+  LETTER_CANCELLED: 'Surat dibatalkan',
+  LETTER_EXPORTED: 'Riwayat diekspor',
+  ARCHIVE_DOWNLOADED: 'Arsip diunduh',
+  MIGRATION_RUN: 'Migrasi',
+};
 
-const ENTITY_TYPES = ['letter', 'user', 'employee', 'student', 'archive_code', 'letter_template', 'letter_template_version'];
+const ENTITY_TYPES = [
+  'letter',
+  'user',
+  'employee',
+  'student',
+  'archive_code',
+  'letter_template',
+  'letter_template_version',
+];
 
 function actionVariant(action: string) {
   if (/FAILED|CANCELLED/.test(action)) return 'danger' as const;
@@ -89,23 +97,27 @@ export function AuditLogsPage() {
       <PageHeader
         eyebrow="Panel Administrator"
         title="Log Audit"
-        description="Jejak aktivitas keamanan dan operasional: login, perubahan data, pembuatan surat, pembatalan, dan unduhan arsip. Data sensitif tidak dicatat di log."
+        description="Telusuri akses akun dan perubahan data berdasarkan pengguna, jenis tindakan, dan tanggal (WIB)."
       />
 
       <Card className="mb-4 p-4">
-        <div className="grid gap-3 lg:grid-cols-12">
-          <div className="lg:col-span-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="min-w-0">
             <Label htmlFor="audit-action">Aksi</Label>
-            <Select id="audit-action" value={action} onChange={(event) => setAction(event.target.value)}>
+            <Select
+              id="audit-action"
+              value={action}
+              onChange={(event) => setAction(event.target.value)}
+            >
               <option value="">Semua aksi</option>
-              {ACTIONS.map((item) => (
+              {Object.keys(ACTIONS).map((item) => (
                 <option key={item} value={item}>
-                  {item}
+                  {ACTIONS[item]}
                 </option>
               ))}
             </Select>
           </div>
-          <div className="lg:col-span-2">
+          <div className="min-w-0">
             <Label htmlFor="audit-actor">Aktor</Label>
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -119,7 +131,7 @@ export function AuditLogsPage() {
               />
             </div>
           </div>
-          <div className="lg:col-span-2">
+          <div className="min-w-0">
             <Label htmlFor="audit-entity">Entitas</Label>
             <Select
               id="audit-entity"
@@ -134,7 +146,7 @@ export function AuditLogsPage() {
               ))}
             </Select>
           </div>
-          <div className="lg:col-span-2">
+          <div className="min-w-0">
             <Label htmlFor="audit-start">Dari Tanggal</Label>
             <Input
               id="audit-start"
@@ -143,11 +155,18 @@ export function AuditLogsPage() {
               onChange={(event) => setStart(event.target.value)}
             />
           </div>
-          <div className="lg:col-span-2">
+          <div className="min-w-0">
             <Label htmlFor="audit-end">Sampai Tanggal</Label>
-            <Input id="audit-end" type="date" value={end} onChange={(event) => setEnd(event.target.value)} />
+            <Input
+              id="audit-end"
+              min={start || undefined}
+              aria-invalid={dateInvalid}
+              type="date"
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+            />
           </div>
-          <div className="lg:col-span-1">
+          <div className="min-w-0">
             <Label htmlFor="audit-order">Urutan</Label>
             <Select
               id="audit-order"
@@ -178,7 +197,10 @@ export function AuditLogsPage() {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Log audit belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Log audit belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
           <EmptyState
@@ -203,40 +225,57 @@ export function AuditLogsPage() {
                 <TBody>
                   {query.data.items.map((entry) => (
                     <TR key={entry.id} className="align-top">
-                      <TD className="whitespace-nowrap text-[12px] text-ink-muted">
+                      <TD
+                        data-label="Waktu"
+                        className="whitespace-nowrap text-[12px] text-ink-muted"
+                      >
                         {entry.createdAtDisplay}
                       </TD>
-                      <TD>
+                      <TD data-label="Aktor">
                         <span className="block font-semibold text-ink">{entry.actorName}</span>
                         <span className="text-[11px] text-ink-muted">{entry.actorRole}</span>
                       </TD>
-                      <TD>
-                        <Badge variant={actionVariant(entry.action)}>{entry.action}</Badge>
+                      <TD data-label="Aksi">
+                        <Badge title={entry.action} variant={actionVariant(entry.action)}>
+                          {ACTIONS[entry.action] ?? entry.action}
+                        </Badge>
                       </TD>
-                      <TD className="text-[12px]">
-                        <span className="block font-medium text-ink-secondary">{entry.entityType}</span>
+                      <TD data-label="Entitas" className="text-[12px]">
+                        <span className="block font-medium text-ink-secondary">
+                          {entry.entityType}
+                        </span>
                         {entry.entityId ? (
                           <span className="block break-all font-mono text-[10.5px] text-ink-muted">
                             {entry.entityId}
                           </span>
                         ) : null}
                       </TD>
-                      <TD className="max-w-[320px]">
+                      <TD data-label="Detail" className="max-w-[320px]">
                         {entry.metadata && Object.keys(entry.metadata).length > 0 ? (
                           <details className="group">
-                            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md border border-line bg-subtle px-2 py-1 text-[11px] font-semibold text-ink-secondary hover:border-line-strong">
+                            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md bg-brand-soft px-2 py-1 text-xs font-semibold text-brand hover:underline">
                               <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
                               Lihat detail
                             </summary>
-                            <pre className="mt-1.5 overflow-x-auto rounded-lg border border-line bg-subtle p-2 font-mono text-[10.5px] leading-relaxed text-ink-secondary">
-                              {JSON.stringify(entry.metadata, null, 2)}
-                            </pre>
+                            <dl className="mt-2 divide-y divide-line rounded-lg border border-line bg-subtle px-3 text-xs [overflow-wrap:anywhere]">
+                              {Object.entries(entry.metadata).map(([key, value]) => (
+                                <div key={key} className="py-2">
+                                  <dt className="font-semibold text-brand-dark">{key}</dt>
+                                  <dd className="mt-1 whitespace-pre-wrap text-ink">
+                                    {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
                           </details>
                         ) : (
                           <span className="text-[11px] text-ink-muted">—</span>
                         )}
                       </TD>
-                      <TD className="whitespace-nowrap font-mono text-[11px] text-ink-muted">
+                      <TD
+                        data-label="IP"
+                        className="whitespace-nowrap font-mono text-[11px] text-ink-muted"
+                      >
                         {entry.ipAddress ?? '—'}
                       </TD>
                     </TR>

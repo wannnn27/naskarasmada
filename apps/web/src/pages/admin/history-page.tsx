@@ -1,5 +1,6 @@
+import { useSession } from '@/providers/session';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileDown, FilterX, Search } from 'lucide-react';
+import { Download, FileDown, FilterX, Search, SlidersHorizontal } from 'lucide-react';
 import * as React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -12,7 +13,7 @@ import { FieldError, Input, Label, Select } from '@/components/ui/input';
 import { EmptyState, Pagination, Spinner } from '@/components/ui/misc';
 import { TBody, TD, TH, THead, TR, Table, TableWrapper } from '@/components/ui/table';
 import { downloadAndSave, errorMessage, request } from '@/lib/api';
-import { categoryLabel, formatDateOnly } from '@/lib/format';
+import { categoryLabel, formatDateOnly, todayIso } from '@/lib/format';
 import { toQuery, useDebouncedValue } from '@/lib/query';
 import type {
   LetterHistoryItem,
@@ -31,6 +32,7 @@ const STATUS_OPTIONS: Array<{ value: '' | LetterStatus; label: string }> = [
 ];
 
 export function HistoryPage() {
+  const { isAdmin } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const [page, setPage] = React.useState(1);
   const [q, setQ] = React.useState('');
@@ -44,6 +46,7 @@ export function HistoryPage() {
   const [order, setOrder] = React.useState<'desc' | 'asc'>('desc');
   const [downloading, setDownloading] = React.useState<string | null>(null);
   const [exporting, setExporting] = React.useState(false);
+  const [expanded, setExpanded] = React.useState(false);
   const debouncedQ = useDebouncedValue(q);
 
   React.useEffect(() => {
@@ -120,7 +123,11 @@ export function HistoryPage() {
         title="Riwayat Surat"
         description="Telusuri seluruh surat yang pernah dibuat, periksa status, dan unduh kembali dokumen final."
         actions={
-          <Button variant="secondary" onClick={() => void exportCsv()} disabled={exporting || dateInvalid}>
+          <Button
+            variant="secondary"
+            onClick={() => void exportCsv()}
+            disabled={exporting || dateInvalid || q !== debouncedQ}
+          >
             {exporting ? <Spinner /> : <FileDown className="h-4 w-4" />}
             {exporting ? 'Mengekspor...' : 'Ekspor CSV'}
           </Button>
@@ -128,7 +135,62 @@ export function HistoryPage() {
       />
 
       <Card className="mb-4 p-4">
-        <div className="grid gap-3 lg:grid-cols-12">
+        <div className="mb-3 flex items-center justify-between gap-2 lg:hidden">
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-expanded={expanded}
+            aria-controls="history-options"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            {expanded ? 'Tutup filter' : 'Filter dan urutan'}
+          </Button>
+          {hasFilters && (
+            <Button size="sm" variant="ghost" onClick={resetFilters}>
+              Reset
+            </Button>
+          )}
+        </div>
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <span className="hidden font-semibold lg:inline">Tanggal pembuatan (WIB)</span>
+          <Button
+            size="sm"
+            aria-pressed={start === todayIso() && end === todayIso()}
+            variant={start === todayIso() && end === todayIso() ? 'primary' : 'secondary'}
+            onClick={() => {
+              setStart(todayIso());
+              setEnd(todayIso());
+            }}
+          >
+            Hari ini
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setStart('');
+              setEnd('');
+            }}
+          >
+            Semua tanggal
+          </Button>
+          <span className="ml-auto text-ink-secondary" role="status">
+            {query.isFetching
+              ? 'Mencari…'
+              : query.data && !dateInvalid
+                ? query.data.total + ' surat ditemukan'
+                : ''}
+          </span>
+        </div>
+        <div
+          id="history-options"
+          className={
+            expanded
+              ? 'grid gap-3 sm:grid-cols-2 lg:grid-cols-12'
+              : 'grid gap-3 sm:grid-cols-2 lg:grid-cols-12 max-lg:[&>div:nth-child(n+3)]:hidden'
+          }
+        >
           <div className="lg:col-span-4">
             <Label htmlFor="history-q">Pencarian</Label>
             <div className="relative">
@@ -162,7 +224,9 @@ export function HistoryPage() {
             <Select
               id="history-category"
               value={category}
-              onChange={(event) => setCategory(event.target.value as '' | 'GURU' | 'MURID' | 'UMUM')}
+              onChange={(event) =>
+                setCategory(event.target.value as '' | 'GURU' | 'MURID' | 'UMUM')
+              }
             >
               <option value="">Semua kategori</option>
               <option value="GURU">Guru &amp; Staf</option>
@@ -172,7 +236,11 @@ export function HistoryPage() {
           </div>
           <div className="lg:col-span-4">
             <Label htmlFor="history-jenis">Jenis Surat</Label>
-            <Select id="history-jenis" value={jenis} onChange={(event) => setJenis(event.target.value)}>
+            <Select
+              id="history-jenis"
+              value={jenis}
+              onChange={(event) => setJenis(event.target.value)}
+            >
               <option value="">Semua jenis surat</option>
               {templates.map((template) => (
                 <option key={template.key} value={template.key}>
@@ -194,6 +262,8 @@ export function HistoryPage() {
             <Label htmlFor="history-end">Sampai Tanggal</Label>
             <Input
               id="history-end"
+              min={start || undefined}
+              aria-invalid={dateInvalid}
               type="date"
               value={end}
               onChange={(event) => setEnd(event.target.value)}
@@ -221,6 +291,19 @@ export function HistoryPage() {
             </Button>
           </div>
         </div>
+        {!expanded && (category || jenis || start || end || order !== 'desc') && (
+          <p className="mt-3 text-xs text-ink-secondary lg:hidden">
+            {[
+              category && categoryLabel(category),
+              templates.find((t) => t.key === jenis)?.label,
+              start && 'Dari ' + start,
+              end && 'Sampai ' + end,
+              order === 'asc' && 'Terlama dahulu',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
         <FieldError>
           {dateInvalid ? 'Tanggal awal tidak boleh melebihi tanggal akhir.' : undefined}
         </FieldError>
@@ -249,7 +332,11 @@ export function HistoryPage() {
                 </Button>
               ) : (
                 <Button size="sm" asChild>
-                  <Link to="/">Buat surat pertama</Link>
+                  {isAdmin ? (
+                    <Link to="/admin/template">Kelola template</Link>
+                  ) : (
+                    <Link to="/">Buat surat pertama</Link>
+                  )}
                 </Button>
               )
             }
@@ -273,10 +360,10 @@ export function HistoryPage() {
                 <TBody>
                   {query.data.items.map((item) => (
                     <TR key={item.id}>
-                      <TD>
+                      <TD data-label="Nomor Surat">
                         <Link
                           to={`/admin/riwayat/${item.id}`}
-                          className="font-semibold text-ink hover:text-brand hover:underline"
+                          className="font-semibold text-brand underline-offset-4 hover:underline"
                         >
                           {item.letterNumber ?? '—'}
                         </Link>
@@ -284,12 +371,12 @@ export function HistoryPage() {
                           {categoryLabel(item.category)}
                         </span>
                       </TD>
-                      <TD className="max-w-[220px]">
+                      <TD data-label="Jenis Surat" className="max-w-[220px]">
                         <span className="block truncate font-medium text-ink-secondary">
                           {item.letterTypeLabel}
                         </span>
                       </TD>
-                      <TD className="max-w-[220px]">
+                      <TD data-label="Pemohon" className="max-w-[220px]">
                         <span className="block truncate text-ink">{item.applicantName}</span>
                         {item.recipients.length > 1 ? (
                           <span className="mt-0.5 block text-[11px] text-ink-muted">
@@ -301,17 +388,20 @@ export function HistoryPage() {
                           </span>
                         ) : null}
                       </TD>
-                      <TD>
+                      <TD data-label="Status">
                         <StatusBadge status={item.status} />
                       </TD>
-                      <TD className="whitespace-nowrap text-[12.5px]">
+                      <TD data-label="Tanggal Surat" className="whitespace-nowrap text-sm">
                         {formatDateOnly(item.letterDate)}
                       </TD>
-                      <TD className="whitespace-nowrap text-[12px] text-ink-muted">
+                      <TD
+                        data-label="Dibuat"
+                        className="whitespace-nowrap text-[12px] text-ink-muted"
+                      >
                         {item.createdAtDisplay}
                         <span className="mt-0.5 block text-[11px]">oleh {item.actorName}</span>
                       </TD>
-                      <TD>
+                      <TD data-label="Format">
                         <div className="flex flex-wrap gap-1">
                           {item.formats.length === 0 ? (
                             <span className="text-[11px] text-ink-muted">—</span>
@@ -324,7 +414,7 @@ export function HistoryPage() {
                           )}
                         </div>
                       </TD>
-                      <TD>
+                      <TD data-label="Aksi">
                         <div className="flex items-center justify-end gap-1">
                           <Button variant="ghost" size="sm" asChild>
                             <Link to={`/admin/riwayat/${item.id}`}>Detail</Link>
@@ -345,7 +435,7 @@ export function HistoryPage() {
                               )}
                             </Button>
                           ) : null}
-                          {item.formats.includes('PDF') ? (
+                          {item.formats.includes('DOCX') || item.formats.includes('PDF') ? (
                             <Button
                               variant="secondary"
                               size="sm"

@@ -7,10 +7,6 @@ export function Spinner({ className }: { className?: string }) {
   return <Loader2 className={cn('h-4 w-4 animate-spin', className)} aria-hidden="true" />;
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-lg bg-muted', className)} />;
-}
-
 export function EmptyState({
   title,
   description,
@@ -24,11 +20,11 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      <span className="mb-1 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-soft text-brand">
+      <span className="mb-1 inline-flex size-14 items-center justify-center rounded-2xl border border-brand-border bg-brand-soft text-brand">
         {icon ?? <Inbox className="h-6 w-6" />}
       </span>
-      <p className="text-sm font-bold text-ink">{title}</p>
-      {description ? <p className="max-w-md text-[13px] text-ink-muted">{description}</p> : null}
+      <p className="text-base font-bold text-ink">{title}</p>
+      {description ? <p className="max-w-md text-sm text-ink-muted">{description}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
@@ -53,7 +49,7 @@ export function Pagination({
   const to = Math.min(total, page * perPage);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3">
-      <p className="text-xs text-ink-muted">
+      <p role="status" className="text-xs text-ink-muted">
         Menampilkan <strong className="text-ink-secondary">{from}</strong>–
         <strong className="text-ink-secondary">{to}</strong> dari{' '}
         <strong className="text-ink-secondary">{total}</strong> {label}
@@ -66,7 +62,7 @@ export function Pagination({
           disabled={page <= 1}
           aria-label="Halaman sebelumnya"
         >
-          <ChevronLeft className="h-4 w-4" /> Sebelumnya
+          <ChevronLeft className="h-4 w-4" /> <span className="hidden sm:inline">Sebelumnya</span>
         </Button>
         <span className="px-1 text-xs font-semibold text-ink-secondary">
           {page} / {Math.max(1, pages)}
@@ -78,7 +74,7 @@ export function Pagination({
           disabled={page >= pages}
           aria-label="Halaman berikutnya"
         >
-          Berikutnya <ChevronRight className="h-4 w-4" />
+          <span className="hidden sm:inline">Berikutnya</span> <ChevronRight className="h-4 w-4" />
         </Button>
       </div>
     </div>

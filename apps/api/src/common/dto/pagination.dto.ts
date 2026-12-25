@@ -1,15 +1,16 @@
-import { Type } from 'class-transformer';
+import { ToInteger } from './transforms';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class PaginationQueryDto {
   @IsOptional()
-  @Type(() => Number)
+  @ToInteger()
   @IsInt()
   @Min(1)
+  @Max(1_000_000)
   page: number = 1;
 
   @IsOptional()
-  @Type(() => Number)
+  @ToInteger()
   @IsInt()
   @Min(1)
   @Max(100)
@@ -24,7 +25,12 @@ export interface PaginatedResult<T> {
   pages: number;
 }
 
-export function paginated<T>(items: T[], total: number, page: number, perPage: number): PaginatedResult<T> {
+export function paginated<T>(
+  items: T[],
+  total: number,
+  page: number,
+  perPage: number,
+): PaginatedResult<T> {
   return {
     items,
     page,

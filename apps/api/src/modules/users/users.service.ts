@@ -13,19 +13,11 @@ import { AuthService } from '../auth/auth.service';
 import { AuthUser } from '../../common/types/auth-user';
 import { paginated } from '../../common/dto/pagination.dto';
 import { formatWibTimestamp, normalizeText } from '../../common/utils/date';
-import {
-  CreateUserDto,
-  ResetPasswordDto,
-  UpdateUserDto,
-  UserQueryDto,
-} from './dto/user.dto';
+import { CreateUserDto, ResetPasswordDto, UpdateUserDto, UserQueryDto } from './dto/user.dto';
 
 export function generatePassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  const bytes = randomBytes(18);
-  let out = '';
-  for (const byte of bytes) out += alphabet[byte % alphabet.length];
-  return `${out.slice(0, 12)}${randomBytes(2).toString('hex')}`;
+  // Huruf dan digit wajib selalu tersedia di samping 144 bit acak.
+  return randomBytes(18).toString('base64url') + 'A1';
 }
 
 @Injectable()
@@ -81,7 +73,12 @@ export class UsersService {
         },
       }),
     ]);
-    return paginated(rows.map((row) => this.mapUser(row)), total, query.page, query.perPage);
+    return paginated(
+      rows.map((row) => this.mapUser(row)),
+      total,
+      query.page,
+      query.perPage,
+    );
   }
 
   async create(dto: CreateUserDto, actor: AuthUser) {
@@ -113,33 +110,37 @@ export class UsersService {
   }
 
   async update(id: string, dto: UpdateUserDto, actor: AuthUser) {
-    const user = await this.prisma.user.findUnique({ where: { id } });
-    if (!user) throw new NotFoundException('Akun tidak ditemukan');
-    if (id === actor.id && dto.active === false) {
-      throw new BadRequestException('Tidak dapat menonaktifkan akun sendiri');
-    }
-    if (id === actor.id && dto.role && dto.role !== user.role) {
-      throw new BadRequestException('Tidak dapat mengubah peran akun sendiri');
-    }
-
-    if (user.role === 'ADMIN' && (dto.role === 'OPERATOR' || dto.active === false)) {
-      const remainingAdmins = await this.prisma.user.count({
-        where: { role: 'ADMIN', active: true, id: { not: id } },
-      });
-      if (remainingAdmins === 0) {
-        throw new BadRequestException('Minimal satu admin aktif harus tersedia');
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(29117, 1)`;
+      const user = await tx.user.findUnique({ where: { id } });
+      if (!user) throw new NotFoundException('Akun tidak ditemukan');
+      if (id === actor.id && dto.active === false) {
+        throw new BadRequestException('Tidak dapat menonaktifkan akun sendiri');
       }
-    }
+      if (id === actor.id && dto.role && dto.role !== user.role) {
+        throw new BadRequestException('Tidak dapat mengubah peran akun sendiri');
+      }
 
-    const updated = await this.prisma.user.update({
-      where: { id },
-      data: {
-        ...(dto.role !== undefined ? { role: dto.role } : {}),
-        ...(dto.active !== undefined ? { active: dto.active } : {}),
-        ...(dto.active === false || dto.role !== undefined ? { tokenVersion: { increment: 1 } } : {}),
-      },
+      if (user.role === 'ADMIN' && (dto.role === 'OPERATOR' || dto.active === false)) {
+        const remainingAdmins = await tx.user.count({
+          where: { role: 'ADMIN', active: true, id: { not: id } },
+        });
+        if (remainingAdmins === 0) {
+          throw new BadRequestException('Minimal satu admin aktif harus tersedia');
+        }
+      }
+
+      return tx.user.update({
+        where: { id },
+        data: {
+          ...(dto.role !== undefined ? { role: dto.role } : {}),
+          ...(dto.active !== undefined ? { active: dto.active } : {}),
+          ...(dto.active === false || (dto.role !== undefined && dto.role !== user.role)
+            ? { tokenVersion: { increment: 1 } }
+            : {}),
+        },
+      });
     });
-
     await this.audit.record({
       actor,
       action: AUDIT_ACTIONS.USER_UPDATED,

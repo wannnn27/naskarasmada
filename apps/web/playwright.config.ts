@@ -1,15 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import { defineConfig, devices } from '@playwright/test';
 
+if (process.env.SIPENA_TEST_DB !== '1' || !process.env.DATABASE_URL)
+  throw new Error('Gunakan DATABASE_URL terisolasi dan SIPENA_TEST_DB=1');
+process.env.E2E_WEB_PASSWORD ??= randomBytes(20).toString('hex') + 'A1';
+process.env.E2E_WEB_USERNAME ??= 'e2e_' + randomBytes(6).toString('hex');
 const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5173);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 3000);
 // Origin browser harus sama dengan salah satu CORS_ORIGINS di apps/api/.env (default localhost).
 const baseURL = `http://localhost:${WEB_PORT}`;
 const readyURL = `http://127.0.0.1:${WEB_PORT}`;
 
-/**
- * E2E smoke test. Menjalankan API NestJS (butuh PostgreSQL dari DATABASE_URL di
- * apps/api/.env) dan Vite dev server. Bila server sudah berjalan, dipakai ulang.
- */
+// Jalankan kedua server hanya dengan basis data uji yang ditetapkan.
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -39,16 +41,17 @@ export default defineConfig({
   webServer: [
     {
       command: 'npm run start:prod -w @esurat/api',
+      env: { PORT: String(API_PORT) },
       cwd: '../..',
       url: `http://127.0.0.1:${API_PORT}/health`,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 60_000,
     },
     {
-      command: `npm run dev -w @esurat/web -- --host 0.0.0.0 --port ${WEB_PORT}`,
+      command: `npm run dev -w @esurat/web -- --host 127.0.0.1 --strictPort --port ${WEB_PORT}`,
       cwd: '../..',
       url: readyURL,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 90_000,
     },
   ],

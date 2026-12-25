@@ -1,3 +1,4 @@
+import type { AuditAction } from './audit-actions';
 import { Prisma } from '@prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
@@ -6,7 +7,7 @@ import { normalizeText } from '../../common/utils/date';
 
 export interface AuditEvent {
   actor?: AuthUser | null;
-  action: string;
+  action: AuditAction;
   entityType: string;
   entityId?: string | null;
   metadata?: Record<string, unknown>;
@@ -39,10 +40,8 @@ export class AuditService {
           userAgent: event.userAgent ? event.userAgent.slice(0, 300) : null,
         },
       });
-    } catch (error) {
-      this.logger.error(
-        `Gagal menulis audit ${event.action}: ${error instanceof Error ? error.message : 'unknown'}`,
-      );
+    } catch {
+      this.logger.error({ message: 'Gagal menulis log audit', action: event.action });
     }
   }
 }

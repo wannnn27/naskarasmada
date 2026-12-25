@@ -15,13 +15,15 @@ export function formatBytes(bytes: number): string {
 }
 
 export function todayIso(): string {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60_000;
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
 }
 
 export function categoryLabel(category: Category): string {
-  return category === 'GURU' ? 'Guru & Staf' : category === 'MURID' ? 'Siswa / Murid' : 'Umum / Eksternal';
+  return category === 'GURU'
+    ? 'Guru & Staf'
+    : category === 'MURID'
+      ? 'Siswa / Murid'
+      : 'Umum / Eksternal';
 }
 
 export function statusLabel(status: LetterStatus): string {
@@ -41,11 +43,19 @@ export function roleLabel(role: Role | 'PUBLIC'): string {
 }
 
 export function signerLabel(signer: SignerType): string {
-  return signer === 'KEPSEK' ? 'Kepala Sekolah' : signer === 'PEMOHON' ? 'Pemohon' : 'Orang Tua / Wali';
+  return signer === 'KEPSEK'
+    ? 'Kepala Sekolah'
+    : signer === 'PEMOHON'
+      ? 'Pemohon'
+      : 'Orang Tua / Wali';
 }
 
 export function personModeLabel(mode: PersonMode): string {
-  return mode === 'NONE' ? 'Tanpa personel' : mode === 'SINGLE' ? 'Satu personel' : 'Banyak personel';
+  return mode === 'NONE'
+    ? 'Tanpa personel'
+    : mode === 'SINGLE'
+      ? 'Satu personel'
+      : 'Banyak personel';
 }
 
 export function initials(name: string): string {

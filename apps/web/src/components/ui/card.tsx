@@ -13,21 +13,13 @@ export const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
 Card.displayName = 'Card';
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4', className)} {...props} />;
+  return <div className={cn('flex flex-wrap items-center justify-between gap-3 rounded-t-xl border-b border-line bg-subtle px-4 py-3 sm:px-5', className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
-  return <h2 className={cn('text-base font-bold tracking-tight text-ink', className)} {...props} />;
-}
-
-export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-[13px] text-ink-muted', className)} {...props} />;
+  return <h2 className={cn('flex items-center gap-2 text-base font-bold tracking-tight text-ink [&>svg]:size-5 [&>svg]:shrink-0 [&>svg]:text-brand', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-5', className)} {...props} />;
-}
-
-export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3', className)} {...props} />;
+  return <div className={cn('p-4 sm:p-5', className)} {...props} />;
 }

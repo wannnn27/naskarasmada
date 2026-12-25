@@ -1,4 +1,7 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { PublicServiceUnavailableException } from '../../common/http/service-unavailable.exception';
+import { Injectable, Logger } from '@nestjs/common';
 import { execFile } from 'child_process';
 import { promises as fs } from 'fs';
 import os from 'os';
@@ -18,7 +21,6 @@ const execFileAsync = promisify(execFile);
 @Injectable()
 export class PdfService {
   private readonly logger = new Logger(PdfService.name);
-  private availability: { value: boolean; checkedAt: number } | null = null;
 
   constructor(private readonly config: AppConfigService) {}
 
@@ -26,29 +28,24 @@ export class PdfService {
     return this.config.libreOfficePath || 'soffice';
   }
 
-  async isAvailable(): Promise<boolean> {
-    const now = Date.now();
-    if (this.availability && now - this.availability.checkedAt < 5 * 60_000) {
-      return this.availability.value;
-    }
-    let value = false;
-    try {
-      await execFileAsync(this.binary(), ['--version'], { timeout: 10_000, windowsHide: true });
-      value = true;
-    } catch {
-      value = false;
-    }
-    this.availability = { value, checkedAt: now };
-    return value;
-  }
+  private active?: { digest: string; result: Promise<Buffer> };
 
   async convert(docx: Buffer, baseName: string): Promise<Buffer> {
-    if (!(await this.isAvailable())) {
-      throw new ServiceUnavailableException(
-        'Konversi PDF belum tersedia di server ini. Unduh dokumen DOCX, atau pasang LibreOffice dan atur LIBREOFFICE_PATH.',
-      );
+    const digest = createHash('sha256').update(docx).digest('hex');
+    if (this.active) {
+      if (this.active.digest === digest) return this.active.result;
+      throw new PublicServiceUnavailableException('pdf_busy');
     }
+    const result = this.runConversion(docx, baseName);
+    this.active = { digest, result };
+    try {
+      return await result;
+    } finally {
+      this.active = undefined;
+    }
+  }
 
+  private async runConversion(docx: Buffer, baseName: string): Promise<Buffer> {
     const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'esurat-pdf-'));
     const inputPath = path.join(workDir, 'surat.docx');
     const outputPath = path.join(workDir, 'surat.pdf');
@@ -59,8 +56,7 @@ export class PdfService {
         [
           '--headless',
           '--norestore',
-          '--nodepath',
-          `-env:UserInstallation=file:///${path.join(workDir, 'profile').replace(/\\/g, '/')}`,
+          '-env:UserInstallation=' + pathToFileURL(path.join(workDir, 'profile')).href,
           '--convert-to',
           'pdf:writer_pdf_Export',
           '--outdir',
@@ -70,19 +66,23 @@ export class PdfService {
         { timeout: 90_000, windowsHide: true },
       );
       const pdf = await fs.readFile(outputPath);
-      if (pdf.length < 5 || pdf.subarray(0, 5).toString() !== '%PDF-') {
+      if (pdf.subarray(0, 5).toString() !== '%PDF-' || !pdf.subarray(-1024).includes('%%EOF')) {
         throw new Error('berkas hasil konversi bukan PDF yang valid');
       }
       return pdf;
     } catch (error) {
-      this.logger.error(
-        `Konversi PDF gagal untuk ${baseName}: ${error instanceof Error ? error.message : 'unknown'}`,
-      );
-      throw new ServiceUnavailableException(
-        'Konversi PDF gagal. Dokumen DOCX tetap dapat diunduh.',
-      );
+      if (
+        (error as NodeJS.ErrnoException).code === 'ENOENT' &&
+        (error as NodeJS.ErrnoException).syscall?.startsWith('spawn')
+      ) {
+        throw new PublicServiceUnavailableException('pdf_unavailable');
+      }
+      this.logger.error('Konversi PDF gagal untuk ' + baseName);
+      throw new PublicServiceUnavailableException('pdf_failed');
     } finally {
-      await fs.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+      await fs
+        .rm(workDir, { recursive: true, force: true, maxRetries: 3 })
+        .catch(() => this.logger.warn('Direktori sementara PDF belum dapat dibersihkan'));
     }
   }
 }

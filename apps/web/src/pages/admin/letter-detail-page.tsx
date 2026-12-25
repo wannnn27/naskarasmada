@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
   ArrowLeft,
+  ClipboardList,
+  Users,
   Ban,
   CalendarDays,
   CheckCircle2,
@@ -29,7 +32,7 @@ import {
 } from '@/components/ui/dialog';
 import { FieldError, Label, Textarea } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/misc';
-import { downloadAndSave, errorMessage, request } from '@/lib/api';
+import { downloadAndSave, downloadFile, errorMessage, request } from '@/lib/api';
 import { categoryLabel, formatBytes, formatDateOnly } from '@/lib/format';
 import type { LetterDetail } from '@/lib/types';
 import { useSession } from '@/providers/session';
@@ -44,6 +47,21 @@ export function LetterDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAdmin } = useSession();
+  const [previewOpen, setPreviewOpen] = React.useState(false);
+  const [pdfUrl, setPdfUrl] = React.useState('');
+  const pdf = useQuery({
+    queryKey: ['pdf-preview', id],
+    enabled: previewOpen,
+    retry: false,
+    gcTime: 0,
+    queryFn: async () => (await downloadFile('/letters/' + id + '/download?format=pdf')).blob,
+  });
+  React.useEffect(() => {
+    if (!previewOpen || !pdf.data) return;
+    const url = URL.createObjectURL(pdf.data);
+    setPdfUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [previewOpen, pdf.data]);
   const [cancelOpen, setCancelOpen] = React.useState(false);
   const [reason, setReason] = React.useState('');
   const [reasonError, setReasonError] = React.useState<string | null>(null);
@@ -130,13 +148,20 @@ export function LetterDetailPage() {
       <button
         type="button"
         onClick={() => navigate('/admin/riwayat')}
-        className="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink-secondary hover:text-brand"
+        className="mb-3 inline-flex items-center gap-1.5 text-sm font-semibold text-ink-secondary hover:text-brand"
       >
         <ArrowLeft className="h-4 w-4" /> Kembali ke Riwayat Surat
       </button>
 
       <PageHeader
         eyebrow={letter.letterTypeLabel}
+        metadata={
+          <>
+            <StatusBadge status={letter.status} />
+            <Badge variant="brand">Versi template {letter.templateVersion ?? '—'}</Badge>
+            {letter.status === 'CANCELLED' && <Badge variant="warning">Nomor tidak dipakai ulang</Badge>}
+          </>
+        }
         title={letter.letterNumber ?? 'Nomor belum dialokasikan'}
         description={`${categoryLabel(letter.category)} · dibuat ${letter.createdAtDisplay} oleh ${letter.actorName}`}
         actions={
@@ -161,6 +186,9 @@ export function LetterDetailPage() {
                 PDF
               </Button>
             ) : null}
+            {letter.files.some((file) => file.format === 'DOCX') && (
+              <Button onClick={() => setPreviewOpen(true)}>Pratinjau PDF</Button>
+            )}
             {isAdmin && letter.status !== 'CANCELLED' ? (
               <Button variant="danger" onClick={() => setCancelOpen(true)}>
                 <Ban className="h-4 w-4" /> Batalkan Surat
@@ -170,17 +198,49 @@ export function LetterDetailPage() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge status={letter.status} />
-        <Badge variant="neutral">{categoryLabel(letter.category)}</Badge>
-        <Badge variant="brand">Versi template {letter.templateVersion ?? '-'}</Badge>
-        {letter.status === 'CANCELLED' ? <Badge variant="warning">Nomor tidak dipakai ulang</Badge> : null}
-      </div>
-
+      <Dialog
+        open={previewOpen}
+        onOpenChange={(open) => {
+          setPreviewOpen(open);
+          if (!open) setPdfUrl('');
+        }}
+      >
+        <DialogContent className="max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Pratinjau PDF</DialogTitle>
+            <DialogDescription>
+              {letter.letterNumber} · {letter.letterTypeLabel}
+            </DialogDescription>
+          </DialogHeader>
+          {pdf.isError ? (
+            <ErrorBlock message={errorMessage(pdf.error)} onRetry={() => void pdf.refetch()} />
+          ) : pdfUrl ? (
+            <iframe className="h-[65dvh] w-full" title="Isi surat PDF" src={pdfUrl} />
+          ) : (
+            <LoadingBlock label="Menyiapkan PDF…" />
+          )}
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              onClick={() => void download('docx')}
+              disabled={!!downloading}
+            >
+              Unduh Word
+            </Button>
+            {pdfUrl && (
+              <Button asChild>
+                <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
+                  Buka PDF di tab baru
+                </a>
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {letter.error ? (
         <p
           role="alert"
-          className="mt-4 rounded-xl border border-crimson-border bg-crimson-soft px-4 py-3 text-[13px] text-crimson"
+          className="mt-4 rounded-xl border border-crimson-border bg-crimson-soft px-4 py-3 text-sm text-crimson"
         >
           <strong className="block">Kegagalan pembuatan dokumen</strong>
           {letter.error}
@@ -188,7 +248,7 @@ export function LetterDetailPage() {
       ) : null}
 
       {letter.cancellation ? (
-        <section className="mt-4 rounded-xl border border-amber-border bg-amber-soft px-4 py-3 text-[13px]">
+        <section className="mt-4 rounded-xl border border-amber-border bg-amber-soft px-4 py-3 text-sm">
           <p className="font-bold text-amber">Surat dibatalkan</p>
           <p className="mt-0.5 text-ink-secondary">
             {letter.cancellation.cancelledAtDisplay}
@@ -200,58 +260,75 @@ export function LetterDetailPage() {
         </section>
       ) : null}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="mt-4 grid gap-4 [overflow-wrap:anywhere] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Informasi Surat</CardTitle>
-              <Info className="h-4 w-4 text-ink-muted" />
+              <CardTitle><Info /> Informasi Surat</CardTitle>
             </CardHeader>
             <CardContent>
-              <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2">
+              <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Nomor Surat</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Nomor Surat
+                  </dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-ink">
                     <Hash className="h-3.5 w-3.5 text-brand" />
                     {letter.letterNumber ?? '—'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Tanggal Surat</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Tanggal Surat
+                  </dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-ink">
                     <CalendarDays className="h-3.5 w-3.5 text-brand" />
                     {formatDateOnly(letter.letterDate)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Pemohon</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Pemohon
+                  </dt>
                   <dd className="mt-0.5 font-semibold text-ink">{letter.applicantName}</dd>
                   {letter.applicantIdentifier ? (
                     <dd className="text-xs text-ink-muted">{letter.applicantIdentifier}</dd>
                   ) : null}
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Kode Klasifikasi</dt>
-                  <dd className="mt-0.5 font-semibold tabular-nums text-ink">{letter.archiveCode}</dd>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Kode Klasifikasi
+                  </dt>
+                  <dd className="mt-0.5 font-semibold tabular-nums text-ink">
+                    {letter.archiveCode}
+                  </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Keperluan</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Keperluan
+                  </dt>
                   <dd className="mt-0.5 text-ink-secondary">{letter.purpose || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Dibuat oleh</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Dibuat oleh
+                  </dt>
                   <dd className="mt-0.5 text-ink-secondary">
                     {letter.actorName} · {letter.actorRole}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">ID Permintaan</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    ID Permintaan
+                  </dt>
                   <dd className="mt-0.5 break-all font-mono text-[11.5px] text-ink-muted">
                     {letter.requestId}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">Terakhir diperbarui</dt>
+                  <dt className="text-xs font-medium text-ink-muted">
+                    Terakhir diperbarui
+                  </dt>
                   <dd className="mt-0.5 text-ink-secondary">{letter.createdAtDisplay}</dd>
                 </div>
               </dl>
@@ -260,11 +337,11 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Data Isian Surat</CardTitle>
+              <CardTitle><ClipboardList /> Data Isian Surat</CardTitle>
             </CardHeader>
             <CardContent>
               {fieldEntries.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">
+                <p className="text-sm text-ink-muted">
                   Surat ini tidak memiliki isian tambahan selain data personel dan tanggal.
                 </p>
               ) : (
@@ -272,7 +349,7 @@ export function LetterDetailPage() {
                   {fieldEntries.map(([key, value]) => (
                     <div key={key} className="grid gap-1 py-2 sm:grid-cols-[200px_1fr] sm:gap-3">
                       <dt className="text-xs font-semibold text-ink-muted">{humanize(key)}</dt>
-                      <dd className="whitespace-pre-line text-[13px] text-ink">{String(value)}</dd>
+                      <dd className="whitespace-pre-line text-sm text-ink">{String(value)}</dd>
                     </div>
                   ))}
                 </dl>
@@ -282,12 +359,14 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Personel Tercantum</CardTitle>
+              <CardTitle><Users /> Personel Tercantum</CardTitle>
               <span className="text-[12px] text-ink-muted">{letter.recipients.length} orang</span>
             </CardHeader>
             {letter.recipients.length === 0 ? (
               <CardContent>
-                <p className="text-[13px] text-ink-muted">Template ini tidak memuat data personel.</p>
+                <p className="text-sm text-ink-muted">
+                  Template ini tidak memuat data personel.
+                </p>
               </CardContent>
             ) : (
               <ul className="divide-y divide-line">
@@ -300,7 +379,7 @@ export function LetterDetailPage() {
                       {person.position}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <strong className="block truncate text-[13px] text-ink">{person.name}</strong>
+                      <strong className="block truncate text-sm text-ink">{person.name}</strong>
                       <span className="block text-xs text-ink-muted">
                         {person.identifier} · {person.kind === 'EMPLOYEE' ? 'Guru/Staf' : 'Siswa'}
                       </span>
@@ -316,19 +395,23 @@ export function LetterDetailPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle>Berkas Arsip</CardTitle>
+              <CardTitle><Archive /> Berkas Arsip</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               {letter.files.length === 0 ? (
-                <p className="text-[13px] text-ink-muted">Belum ada berkas yang tersimpan.</p>
+                <p className="text-sm text-ink-muted">Belum ada berkas yang tersimpan.</p>
               ) : (
                 letter.files.map((file) => (
-                  <div key={file.format} className="rounded-lg border border-line bg-subtle p-3">
+                  <div key={file.format} className={file.format === 'PDF' ? 'rounded-lg border border-violet-border bg-violet-soft p-3' : 'rounded-lg border border-brand-border bg-brand-soft p-3'}>
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant={file.format === 'PDF' ? 'violet' : 'brand'}>{file.format}</Badge>
+                      <Badge variant={file.format === 'PDF' ? 'violet' : 'brand'}>
+                        {file.format}
+                      </Badge>
                       <span className="text-[11px] text-ink-muted">{formatBytes(file.size)}</span>
                     </div>
-                    <p className="mt-2 break-all text-[12px] font-semibold text-ink">{file.filename}</p>
+                    <p className="mt-2 break-all text-[12px] font-semibold text-ink">
+                      {file.filename}
+                    </p>
                     <p className="mt-1 break-all font-mono text-[10.5px] text-ink-muted">
                       SHA-256 {file.sha256.slice(0, 24)}…
                     </p>
@@ -358,9 +441,9 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Template Terpakai</CardTitle>
+              <CardTitle><FileText /> Template Terpakai</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2 text-[13px]">
+            <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-ink-muted">Nama template</span>
                 <strong className="text-right text-ink">{letter.letterTypeLabel}</strong>
@@ -378,8 +461,8 @@ export function LetterDetailPage() {
                 </div>
               ) : null}
               <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-[11.5px] text-ink-muted">
-                Versi template dikunci saat surat dibuat. Unggahan template baru tidak mengubah dokumen
-                historis.
+                Versi template dikunci saat surat dibuat. Unggahan template baru tidak mengubah
+                dokumen historis.
               </p>
             </CardContent>
           </Card>
@@ -391,8 +474,8 @@ export function LetterDetailPage() {
           <DialogHeader>
             <DialogTitle>Batalkan surat?</DialogTitle>
             <DialogDescription>
-              Nomor surat {letter.letterNumber ?? 'ini'} akan ditandai batal dan tidak digunakan ulang. Dokumen
-              arsip tetap tersimpan untuk audit.
+              Nomor surat {letter.letterNumber ?? 'ini'} akan ditandai batal dan tidak digunakan
+              ulang. Dokumen arsip tetap tersimpan untuk audit.
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
@@ -416,18 +499,13 @@ export function LetterDetailPage() {
             <Button variant="secondary" onClick={() => setCancelOpen(false)}>
               Batal
             </Button>
-            <Button
-              variant="danger"
-              onClick={submitCancel}
-              disabled={cancelMutation.isPending}
-            >
+            <Button variant="danger" onClick={submitCancel} disabled={cancelMutation.isPending}>
               {cancelMutation.isPending ? <Spinner /> : <Ban className="h-4 w-4" />}
               {cancelMutation.isPending ? 'Membatalkan...' : 'Batalkan Surat'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
     </div>
   );
 }

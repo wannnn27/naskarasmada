@@ -1,30 +1,13 @@
-import {
-  Controller,
-  Get,
-  Param,
-  Query,
-  Req,
-  StreamableFile,
-} from '@nestjs/common';
+import { Controller, Get, Param, Query, Req, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
-import { Type } from 'class-transformer';
-import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArchiveQueryDto } from './dto/archive-query.dto';
 import { ArchivesService } from './archives.service';
 import { LettersService } from '../letters/letters.service';
-import { PaginationQueryDto } from '../../common/dto/pagination.dto';
+import { contentDisposition, requestMeta } from '../../common/http/request';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { CurrentUser } from '../../common/decorators/request.decorators';
 import { AuthUser } from '../../common/types/auth-user';
-
-class ArchiveQueryDto extends PaginationQueryDto {
-  @IsOptional() @IsString() @MaxLength(100) q?: string;
-
-  @IsOptional()
-  @Type(() => String)
-  @IsIn(['DOCX', 'PDF'])
-  format?: 'DOCX' | 'PDF';
-}
 
 @ApiTags('Archives')
 @ApiCookieAuth('esurat_session')
@@ -45,23 +28,14 @@ export class ArchivesController {
   @Get(':letterId/:format')
   async download(
     @Param('letterId') letterId: string,
-    @Param('format') format: string,
+    @Param('format') format: 'docx' | 'pdf',
     @CurrentUser() user: AuthUser,
     @Req() request: Request,
   ) {
-    const file = await this.letters.download(
-      letterId,
-      format === 'pdf' ? 'pdf' : 'docx',
-      user,
-      {
-        ip: request.ip || request.socket.remoteAddress || 'unknown',
-        userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
-      },
-    );
-    const ascii = file.filename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+    const file = await this.letters.download(letterId, format, user, requestMeta(request));
     return new StreamableFile(file.buffer, {
       type: file.mimeType,
-      disposition: `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+      disposition: contentDisposition(file.filename),
     });
   }
 }

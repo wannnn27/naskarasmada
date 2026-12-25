@@ -9,6 +9,7 @@ import { AppConfigService } from './app-config.service';
     ConfigModule.forRoot({
       isGlobal: true,
       cache: true,
+      ignoreEnvFile: process.env.SIPENA_ISOLATED === '1',
       validate: validateEnv,
       envFilePath: ['.env.local', '.env'],
     }),

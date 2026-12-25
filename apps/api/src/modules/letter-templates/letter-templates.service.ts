@@ -2,22 +2,20 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  Logger,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
-import {
-  AuditService,
-} from '../audit-logs/audit.service';
+import { AuditService } from '../audit-logs/audit.service';
 import { AUDIT_ACTIONS } from '../audit-logs/audit-actions';
 import { AuthUser } from '../../common/types/auth-user';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
-import { normalizeText, formatWibTimestamp } from '../../common/utils/date';
+import { normalizeText, formatWibTimestamp, wibToday } from '../../common/utils/date';
 import { sanitizeFilename, validateSafeText } from '../../common/utils/text';
 import { throwValidation } from '../../common/utils/validation';
 import {
@@ -39,11 +37,9 @@ import {
   UpdateLetterTemplateDto,
 } from './dto/letter-template.dto';
 
-const TEMPLATE_KEY_RE = /^[a-z][a-z0-9_]{2,49}$/;
 const CUSTOM_FIELD_RE = /^[a-z][a-z0-9_]{0,49}$/;
 const MAX_CUSTOM_FIELDS = 30;
-const DOCX_MIME =
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 const DEFAULT_ARCHIVE_CODES: Record<string, string> = {
   '000': 'Umum / Surat Pengantar dan Undangan',
@@ -101,7 +97,10 @@ export function deriveFields(variables: string[]): LetterFieldDefinition[] {
 function asFieldList(value: Prisma.JsonValue | null): LetterFieldDefinition[] {
   if (!Array.isArray(value)) return [];
   return value
-    .filter((item): item is Prisma.JsonObject => !!item && typeof item === 'object' && !Array.isArray(item))
+    .filter(
+      (item): item is Prisma.JsonObject =>
+        !!item && typeof item === 'object' && !Array.isArray(item),
+    )
     .map((item) => ({
       name: String(item.name ?? ''),
       label: String(item.label ?? item.name ?? ''),
@@ -115,13 +114,13 @@ function asFieldList(value: Prisma.JsonValue | null): LetterFieldDefinition[] {
       ...(item.rows !== undefined ? { rows: Number(item.rows) } : {}),
       ...(item.placeholder !== undefined ? { placeholder: String(item.placeholder) } : {}),
     }))
-    .filter((item) => TEMPLATE_KEY_RE.test(item.name));
+    .filter(
+      (item) => CUSTOM_FIELD_RE.test(item.name) && !Object.hasOwn(Object.prototype, item.name),
+    );
 }
 
 @Injectable()
 export class LetterTemplatesService {
-  private readonly logger = new Logger(LetterTemplatesService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -162,7 +161,11 @@ export class LetterTemplatesService {
     inspection: TemplateInspection,
   ): { fields: LetterFieldDefinition[]; customVariables: string[] } {
     const errors: Record<string, string> = {};
-    const present = new Set([...inspection.variables, ...inspection.personFields, ...inspection.loops]);
+    const present = new Set([
+      ...inspection.variables,
+      ...inspection.personFields,
+      ...inspection.loops,
+    ]);
 
     const required = ['nomor_surat', 'tanggal_surat'];
     if (meta.personMode === 'SINGLE') required.push('nama');
@@ -182,15 +185,15 @@ export class LetterTemplatesService {
     if (customVariables.length > MAX_CUSTOM_FIELDS) {
       errors.template_file = `maksimal ${MAX_CUSTOM_FIELDS} field tambahan`;
     } else {
-      const invalid = customVariables.filter((name) => !CUSTOM_FIELD_RE.test(name));
+      const invalid = customVariables.filter(
+        (name) => !CUSTOM_FIELD_RE.test(name) || Object.hasOwn(Object.prototype, name),
+      );
       if (invalid.length > 0) {
         errors.template_file = `nama field tambahan tidak valid: ${invalid.join(', ')}`;
       }
     }
 
-    const unknownPersonFields = inspection.personFields.filter(
-      (name) => !PERSON_FIELDS.has(name),
-    );
+    const unknownPersonFields = inspection.personFields.filter((name) => !PERSON_FIELDS.has(name));
     if (unknownPersonFields.length > 0) {
       errors.template_file = `field personel tidak dikenal di dalam loop: ${unknownPersonFields.join(', ')}`;
     }
@@ -237,7 +240,7 @@ export class LetterTemplatesService {
       if (error instanceof TemplateConversionError) {
         throw new BadRequestException({
           message: 'Template belum valid',
-          details: { template_file: error.message },
+          details: { template_file: error.message.slice(0, 300) },
         });
       }
       throw error;
@@ -250,7 +253,7 @@ export class LetterTemplatesService {
       if (error instanceof DocxValidationError) {
         throw new BadRequestException({
           message: 'Template belum valid',
-          details: { template_file: error.message },
+          details: { template_file: error.message.slice(0, 300) },
         });
       }
       throw error;
@@ -260,45 +263,50 @@ export class LetterTemplatesService {
 
     const originalSha256 = this.sha256(source);
     const compiledSha256 = this.sha256(compiled.buffer);
-    const maxVersion = await this.prisma.letterTemplateVersion.aggregate({
-      where: { templateId },
-      _max: { version: true },
-    });
-    const version = (maxVersion._max.version ?? 0) + 1;
+    const record = await this.prisma.$transaction(
+      async (tx) => {
+        // Serialize version allocation and both writes for one template only.
+        await tx.$queryRaw`SELECT id FROM "LetterTemplate" WHERE id=${templateId} FOR UPDATE`;
+        const maxVersion = await tx.letterTemplateVersion.aggregate({
+          where: { templateId },
+          _max: { version: true },
+        });
+        const version = (maxVersion._max.version ?? 0) + 1;
 
-    const sourceKey = this.storage.buildTemplateSourceKey(templateId, version);
-    const compiledKey = this.storage.buildTemplateCompiledKey(templateId, version);
-    await this.storage.put(sourceKey, source);
-    await this.storage.put(compiledKey, compiled.buffer);
+        const sourceKey = this.storage.buildTemplateSourceKey(templateId, version);
+        const compiledKey = this.storage.buildTemplateCompiledKey(templateId, version);
+        await this.storage.put(sourceKey, source);
+        await this.storage.put(compiledKey, compiled.buffer);
 
-    const record = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.letterTemplateVersion.create({
-        data: {
-          templateId,
-          version,
-          originalFilename: sanitizeFilename(originalFilename, `${meta.key}.docx`),
-          originalMimeType: DOCX_MIME,
-          originalSize: source.length,
-          originalSha256,
-          originalStorageKey: sourceKey,
-          compiledFilename: `${meta.key}-v${version}.docx`,
-          compiledStorageKey: compiledKey,
-          compiledSha256,
-          fields: fields as unknown as Prisma.InputJsonValue,
-          notes: notes ?? null,
-          createdById: actorId,
-        },
-      });
-      await tx.letterTemplate.update({
-        where: { id: templateId },
-        data: { currentVersionId: created.id },
-      });
-      await tx.letterTemplateVersion.updateMany({
-        where: { templateId, id: { not: created.id }, status: 'ACTIVE' },
-        data: { status: 'ARCHIVED' },
-      });
-      return created;
-    });
+        const created = await tx.letterTemplateVersion.create({
+          data: {
+            templateId,
+            version,
+            originalFilename: sanitizeFilename(originalFilename, `${meta.key}.docx`),
+            originalMimeType: DOCX_MIME,
+            originalSize: source.length,
+            originalSha256,
+            originalStorageKey: sourceKey,
+            compiledFilename: `${meta.key}-v${version}.docx`,
+            compiledStorageKey: compiledKey,
+            compiledSha256,
+            fields: fields as unknown as Prisma.InputJsonValue,
+            notes: notes ?? null,
+            createdById: actorId,
+          },
+        });
+        await tx.letterTemplate.update({
+          where: { id: templateId },
+          data: { currentVersionId: created.id },
+        });
+        await tx.letterTemplateVersion.updateMany({
+          where: { templateId, id: { not: created.id }, status: 'ACTIVE' },
+          data: { status: 'ARCHIVED' },
+        });
+        return created;
+      },
+      { timeout: 20000 },
+    );
 
     return { record, fields, conversionNotes: compiled.notes, inspection };
   }
@@ -321,7 +329,22 @@ export class LetterTemplatesService {
       });
 
       if (existing?.currentVersion) {
-        const assetPath = path.resolve(process.cwd(), 'assets', 'templates', definition.templateFile);
+        // Seed rutin hanya memperbarui versi bawaan. Pertahankan unggahan sekolah.
+        if (
+          !actor &&
+          !['Template bawaan versi awal', 'Sinkronisasi aset template bawaan'].includes(
+            existing.currentVersion.notes ?? '',
+          )
+        ) {
+          skipped.push(definition.key);
+          continue;
+        }
+        const assetPath = path.resolve(
+          process.cwd(),
+          'assets',
+          'templates',
+          definition.templateFile,
+        );
         const asset = await fs.readFile(assetPath);
         const sha = this.sha256(asset);
         if (sha !== existing.currentVersion.originalSha256) {
@@ -357,8 +380,7 @@ export class LetterTemplatesService {
               badge: definition.badge,
               defaultCode: definition.defaultCode,
               contextDefaults: (definition.contextDefaults ?? undefined) as
-                | Prisma.InputJsonValue
-                | undefined,
+                Prisma.InputJsonValue | undefined,
               isBuiltin: true,
               active: true,
             },
@@ -433,7 +455,10 @@ export class LetterTemplatesService {
       include: { currentVersion: true },
       orderBy: [{ category: 'asc' }, { label: 'asc' }],
     });
-    return { items: templates.map((template) => this.mapTemplate(template)) };
+    return {
+      maxTemplateBytes: this.config.maxTemplateBytes,
+      items: templates.map((template) => this.mapTemplate(template)),
+    };
   }
 
   async findActiveByKey(key: string) {
@@ -456,6 +481,9 @@ export class LetterTemplatesService {
     const { items } = await this.list({});
     return items.map((item) => ({
       ...item,
+      ...(role === 'PUBLIC'
+        ? { sourceFilename: undefined, versionId: undefined, versionCreatedAt: undefined }
+        : {}),
       defaultCode: role === 'PUBLIC' ? undefined : item.defaultCode,
       fields: [
         {
@@ -463,7 +491,7 @@ export class LetterTemplatesService {
           label: 'Tanggal Surat',
           type: 'date' as const,
           required: true,
-          default: new Date().toISOString().slice(0, 10),
+          default: wibToday(),
         },
         ...(role === 'PUBLIC'
           ? []
@@ -505,6 +533,8 @@ export class LetterTemplatesService {
     if (descriptionError) errors.description = descriptionError;
     if (!file || !file.buffer?.length) {
       errors.template_file = 'file DOCX wajib dipilih';
+    } else if (!/\.docx$/i.test(file.originalname)) {
+      errors.template_file = 'Pilih berkas .docx';
     } else if (file.size > this.config.maxTemplateBytes) {
       errors.template_file = `ukuran template maksimal ${Math.round(
         this.config.maxTemplateBytes / (1024 * 1024),
@@ -552,7 +582,9 @@ export class LetterTemplatesService {
         'Unggahan template kustom',
       );
     } catch (error) {
-      await this.prisma.letterTemplate.delete({ where: { id: template.id } }).catch(() => undefined);
+      await this.prisma.letterTemplate
+        .delete({ where: { id: template.id } })
+        .catch(() => undefined);
       throw error;
     }
 
@@ -567,14 +599,11 @@ export class LetterTemplatesService {
     return this.getById(template.id);
   }
 
-  async addVersion(
-    id: string,
-    file: { buffer: Buffer; originalname: string },
-    actor: AuthUser,
-  ) {
+  async addVersion(id: string, file: { buffer: Buffer; originalname: string }, actor: AuthUser) {
     const template = await this.prisma.letterTemplate.findUnique({ where: { id } });
     if (!template) throw new NotFoundException('Template tidak ditemukan');
     if (!file?.buffer?.length) throw new BadRequestException('file DOCX wajib dipilih');
+    if (!/\.docx$/i.test(file.originalname)) throw new BadRequestException('Pilih berkas .docx');
     if (file.buffer.length > this.config.maxTemplateBytes) {
       throw new BadRequestException(
         `ukuran template maksimal ${Math.round(this.config.maxTemplateBytes / (1024 * 1024))} MB`,
@@ -599,6 +628,15 @@ export class LetterTemplatesService {
     return this.getById(template.id);
   }
 
+  async versions(id: string) {
+    const versions = await this.prisma.letterTemplateVersion.findMany({
+      where: { templateId: id },
+      orderBy: { version: 'desc' },
+      select: { id: true, version: true, originalFilename: true, createdAt: true },
+    });
+    return versions.map((row) => ({ ...row, createdAt: formatWibTimestamp(row.createdAt) }));
+  }
+
   async getById(id: string) {
     const template = await this.prisma.letterTemplate.findUnique({
       where: { id },
@@ -616,9 +654,16 @@ export class LetterTemplatesService {
       const code = await this.prisma.archiveCode.findUnique({ where: { kode: dto.defaultCode } });
       if (!code) throw new BadRequestException('kode klasifikasi tidak terdaftar');
     }
+    if (dto.description !== undefined && validateSafeText(dto.description, { maxLength: 300 })) {
+      throw new BadRequestException('Deskripsi template tidak valid');
+    }
     const labelError =
       dto.label !== undefined ? validateSafeText(dto.label, { maxLength: 120 }) : null;
-    if (labelError) throw new BadRequestException({ message: 'Template belum valid', details: { label: labelError } });
+    if (labelError)
+      throw new BadRequestException({
+        message: 'Template belum valid',
+        details: { label: labelError },
+      });
 
     const updated = await this.prisma.letterTemplate.update({
       where: { id },
@@ -635,9 +680,7 @@ export class LetterTemplatesService {
     if (dto.active !== undefined) {
       await this.audit.record({
         actor,
-        action: dto.active
-          ? AUDIT_ACTIONS.TEMPLATE_ACTIVATED
-          : AUDIT_ACTIONS.TEMPLATE_DEACTIVATED,
+        action: dto.active ? AUDIT_ACTIONS.TEMPLATE_ACTIVATED : AUDIT_ACTIONS.TEMPLATE_DEACTIVATED,
         entityType: 'letter_template',
         entityId: updated.id,
         metadata: { key: updated.key },
@@ -667,6 +710,12 @@ export class LetterTemplatesService {
         ? version.compiledFilename
         : `${version.template.key}-v${version.version}-sumber.docx`;
     const buffer = await this.storage.get(key);
+    if (
+      this.sha256(buffer) !==
+      (kind === 'compiled' ? version.compiledSha256 : version.originalSha256)
+    ) {
+      throw new InternalServerErrorException('Berkas template tidak sesuai dengan versi tersimpan');
+    }
     await this.audit.record({
       actor,
       action: AUDIT_ACTIONS.TEMPLATE_DOWNLOADED,
@@ -675,17 +724,5 @@ export class LetterTemplatesService {
       metadata: { kind },
     });
     return { buffer, filename, mimeType: DOCX_MIME };
-  }
-
-  async readCompiled(versionId: string): Promise<Buffer> {
-    const version = await this.prisma.letterTemplateVersion.findUnique({
-      where: { id: versionId },
-    });
-    if (!version) throw new NotFoundException('Versi template tidak ditemukan');
-    return this.storage.get(version.compiledStorageKey);
-  }
-
-  getAssetDefinitions(): BuiltinTemplateDefinition[] {
-    return BUILTIN_TEMPLATES;
   }
 }

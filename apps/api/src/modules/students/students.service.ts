@@ -158,7 +158,7 @@ export class StudentsService {
     return student;
   }
 
-  async searchPublic(rawQuery: string, limit = 15) {
+  async searchActive(rawQuery: string, limit = 15) {
     const q = normalizeText(rawQuery);
     if (q.length < 2) return [];
     return this.prisma.student.findMany({

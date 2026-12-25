@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { ToBoolean, ToInteger } from '../../../common/dto/transforms';
 import {
   IsBoolean,
   IsIn,
@@ -11,12 +11,6 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-
-const booleanTransform = ({ value }: { value: unknown }) => {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value === 'boolean') return value;
-  return ['1', 'true', 'yes'].includes(String(value).toLowerCase());
-};
 
 export class CreateLetterTemplateDto {
   @IsString()
@@ -38,13 +32,13 @@ export class CreateLetterTemplateDto {
   personMode!: 'NONE' | 'SINGLE' | 'MULTIPLE';
 
   @IsOptional()
-  @Type(() => Number)
+  @ToInteger()
   @IsInt()
   @Min(2)
   @Max(100)
   maxPeople?: number;
 
-  @IsString() @MaxLength(40) defaultCode!: string;
+  @Matches(/^\d+(?:\.\d+)*$/) @MaxLength(40) defaultCode!: string;
 
   @IsOptional() @IsString() @MaxLength(40) icon?: string;
   @IsOptional() @IsString() @MaxLength(40) badge?: string;
@@ -53,23 +47,29 @@ export class CreateLetterTemplateDto {
 export class UpdateLetterTemplateDto {
   @IsOptional() @IsString() @MinLength(3) @MaxLength(120) label?: string;
   @IsOptional() @IsString() @MinLength(3) @MaxLength(300) description?: string;
-  @IsOptional() @IsString() @MaxLength(40) defaultCode?: string;
+  @IsOptional() @Matches(/^\d+(?:\.\d+)*$/) @MaxLength(40) defaultCode?: string;
   @IsOptional() @IsString() @MaxLength(40) icon?: string;
   @IsOptional() @IsString() @MaxLength(40) badge?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
 
 export class LetterTemplateQueryDto {
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   includeInactive?: boolean;
 
   @IsOptional()
   @IsIn(['GURU', 'MURID', 'UMUM'])
   category?: 'GURU' | 'MURID' | 'UMUM';
+}
+
+export class TemplateDownloadQueryDto {
+  @IsOptional()
+  @IsIn(['source', 'compiled'])
+  kind?: 'source' | 'compiled';
 }

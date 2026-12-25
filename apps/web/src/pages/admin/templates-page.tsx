@@ -11,6 +11,8 @@ import {
   Upload,
 } from 'lucide-react';
 import * as React from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { adminTemplates } from './template-query';
 import { toast } from 'sonner';
 import { ErrorBlock, LoadingBlock } from '@/components/status-badges';
 import { PageHeader } from '@/components/page-header';
@@ -28,7 +30,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FieldError, FieldHint, Input, Label, Select, Textarea } from '@/components/ui/input';
-import { EmptyState, Spinner } from '@/components/ui/misc';
+import { EmptyState, Pagination, Spinner } from '@/components/ui/misc';
 import { TBody, TD, TH, THead, TR, Table, TableWrapper } from '@/components/ui/table';
 import { downloadAndSave, errorMessage, fieldErrors, request } from '@/lib/api';
 import { categoryLabel, personModeLabel, signerLabel } from '@/lib/format';
@@ -39,9 +41,6 @@ interface ArchiveCodeOption {
   keterangan: string;
 }
 
-interface TemplateListResponse {
-  items: LetterTemplate[];
-}
 
 interface EditorValues {
   key: string;
@@ -91,12 +90,14 @@ function valuesFrom(template: LetterTemplate | null, codes: ArchiveCodeOption[])
 }
 
 function TemplateEditorDialog({
+  maxBytes,
   open,
   onOpenChange,
   template,
   codes,
   onSaved,
 }: {
+  maxBytes: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   template: LetterTemplate | null;
@@ -152,7 +153,8 @@ function TemplateEditorDialog({
     }
     if (!isEdit && !file) next.file = 'Pilih berkas template DOCX.';
     if (file && !/\.docx$/i.test(file.name)) next.file = 'Berkas harus berformat .docx';
-    if (file && file.size > 20 * 1024 * 1024) next.file = 'Ukuran berkas maksimal 20 MB.';
+    if (file && file.size > maxBytes)
+      next.file = 'Ukuran berkas maksimal ' + maxBytes / 1048576 + ' MB.';
     return next;
   };
 
@@ -219,7 +221,10 @@ function TemplateEditorDialog({
         </DialogHeader>
         <DialogBody className="space-y-4">
           {serverError ? (
-            <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+            <p
+              role="alert"
+              className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+            >
               {serverError}
             </p>
           ) : null}
@@ -393,7 +398,9 @@ function TemplateEditorDialog({
                   accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 />
-                <FieldHint>Maksimal 20 MB. Placeholder wajib: nomor_surat, tanggal_surat.</FieldHint>
+                <FieldHint>
+                  Maksimal {maxBytes / 1048576} MB. Placeholder wajib: nomor_surat, tanggal_surat.
+                </FieldHint>
                 <FieldError>{errors.file ?? errors.template_file}</FieldError>
               </div>
             )}
@@ -404,7 +411,13 @@ function TemplateEditorDialog({
             Batal
           </Button>
           <Button onClick={() => void submit()} disabled={saving}>
-            {saving ? <Spinner /> : isEdit ? <Pencil className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {saving ? (
+              <Spinner />
+            ) : isEdit ? (
+              <Pencil className="h-4 w-4" />
+            ) : (
+              <Plus className="h-4 w-4" />
+            )}
             {saving ? 'Menyimpan...' : isEdit ? 'Simpan Perubahan' : 'Buat Template'}
           </Button>
         </DialogFooter>
@@ -414,11 +427,13 @@ function TemplateEditorDialog({
 }
 
 function VersionUploadDialog({
+  maxBytes,
   open,
   onOpenChange,
   template,
   onSaved,
 }: {
+  maxBytes: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   template: LetterTemplate | null;
@@ -444,8 +459,8 @@ function VersionUploadDialog({
       setError('Berkas harus berformat .docx');
       return;
     }
-    if (file.size > 20 * 1024 * 1024) {
-      setError('Ukuran berkas maksimal 20 MB.');
+    if (file.size > maxBytes) {
+      setError('Ukuran berkas maksimal ' + maxBytes / 1048576 + ' MB.');
       return;
     }
     setSaving(true);
@@ -470,8 +485,8 @@ function VersionUploadDialog({
         <DialogHeader>
           <DialogTitle>Unggah Versi Baru</DialogTitle>
           <DialogDescription>
-            {template ? `${template.label} · versi saat ini ${template.version ?? '-'}` : ''}. Surat lama tetap
-            memakai versi template saat dibuat.
+            {template ? `${template.label} · versi saat ini ${template.version ?? '-'}` : ''}. Surat
+            lama tetap memakai versi template saat dibuat.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -515,10 +530,22 @@ export function TemplatesPage() {
   const [downloading, setDownloading] = React.useState<string | null>(null);
   const [syncing, setSyncing] = React.useState(false);
 
-  const templatesQuery = useQuery({
-    queryKey: ['letter-templates', 'admin'],
-    queryFn: () => request<TemplateListResponse>('/letter-templates?includeInactive=true'),
+  const [history, setHistory] = React.useState<LetterTemplate | null>(null);
+  const versions = useQuery({
+    queryKey: ['letter-templates', 'versions', history?.id],
+    enabled: !!history,
+    queryFn: () =>
+      request<Array<{ id: string; version: number; originalFilename: string; createdAt: string }>>(
+        '/letter-templates/' + history?.id + '/versions',
+      ),
   });
+  const templatesQuery = useQuery(adminTemplates);
+  const [params, setParams] = useSearchParams();
+  const requestedVersion = params.get('versi');
+  const requestedTemplate = templatesQuery.data?.items.find((item) => item.id === requestedVersion);
+  const clearShortcut = () => {
+    if (params.has('baru') || params.has('versi')) setParams({}, { replace: true });
+  };
 
   const codesQuery = useQuery({
     queryKey: ['archive-codes', 'options'],
@@ -528,6 +555,7 @@ export function TemplatesPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['letter-templates'] });
     void queryClient.invalidateQueries({ queryKey: ['letter-types'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   };
 
   const toggleActive = async (template: LetterTemplate) => {
@@ -592,6 +620,7 @@ export function TemplatesPage() {
     }
   };
 
+  const [page, setPage] = React.useState(1);
   const term = q.trim().toLowerCase();
   const items = (templatesQuery.data?.items ?? []).filter(
     (template) =>
@@ -602,6 +631,8 @@ export function TemplatesPage() {
         template.description.toLowerCase().includes(term)),
   );
 
+  const pages = Math.max(1, Math.ceil(items.length / 10));
+  const currentPage = Math.min(page, pages);
   return (
     <div>
       <PageHeader
@@ -626,6 +657,9 @@ export function TemplatesPage() {
         }
       />
 
+      {requestedVersion && templatesQuery.isSuccess && !requestedTemplate && (
+        <p role="alert" className="mb-4 text-sm text-crimson">Template tidak ditemukan. Pilih template lain dari daftar.</p>
+      )}
       <Card className="mb-4 p-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
           <div>
@@ -635,7 +669,10 @@ export function TemplatesPage() {
               <Input
                 id="template-search"
                 value={q}
-                onChange={(event) => setQ(event.target.value)}
+                onChange={(event) => {
+                  setPage(1);
+                  setQ(event.target.value);
+                }}
                 placeholder="Nama, key, atau deskripsi template..."
                 className="pl-9"
                 maxLength={80}
@@ -647,7 +684,10 @@ export function TemplatesPage() {
             <Select
               id="template-category-filter"
               value={category}
-              onChange={(event) => setCategory(event.target.value as '' | Category)}
+              onChange={(event) => {
+                setPage(1);
+                setCategory(event.target.value as '' | Category);
+              }}
             >
               <option value="">Semua kategori</option>
               <option value="GURU">Guru &amp; Staf</option>
@@ -665,7 +705,10 @@ export function TemplatesPage() {
           </div>
         ) : templatesQuery.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Template belum dapat dimuat." onRetry={() => void templatesQuery.refetch()} />
+            <ErrorBlock
+              message="Template belum dapat dimuat."
+              onRetry={() => void templatesQuery.refetch()}
+            />
           </div>
         ) : items.length === 0 ? (
           <EmptyState
@@ -686,37 +729,69 @@ export function TemplatesPage() {
                 </TR>
               </THead>
               <TBody>
-                {items.map((template) => (
+                {items.slice((currentPage - 1) * 10, currentPage * 10).map((template) => (
                   <TR key={template.id}>
-                    <TD className="max-w-[320px]">
+                    <TD data-label="Template" className="max-w-[320px]">
                       <span className="flex flex-wrap items-center gap-1.5">
-                        <strong className="text-[13px] text-ink">{template.label}</strong>
+                        <strong className="text-sm text-ink">{template.label}</strong>
                         {template.isBuiltin ? (
                           <Badge variant="neutral">Bawaan</Badge>
                         ) : (
                           <Badge variant="violet">Kustom</Badge>
                         )}
                       </span>
-                      <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">{template.key}</span>
+                      <span className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                        {template.key}
+                      </span>
                       <span className="mt-0.5 line-clamp-2 block text-[12px] text-ink-muted">
                         {template.description}
                       </span>
+                      <details className="mt-2 text-xs">
+                        <summary className="cursor-pointer font-semibold text-brand">
+                          Lihat isian ({template.fields.length})
+                        </summary>
+                        <ul className="mt-2 space-y-1 rounded-lg border border-line bg-subtle p-3">
+                          {template.fields.map((field) => (
+                            <li key={field.name}>
+                              {field.label}
+                              {field.required ? ' · wajib' : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     </TD>
-                    <TD>
-                      <Badge variant={template.category === 'GURU' ? 'brand' : template.category === 'MURID' ? 'violet' : 'neutral'}>
+                    <TD data-label="Kategori">
+                      <Badge
+                        variant={
+                          template.category === 'GURU'
+                            ? 'brand'
+                            : template.category === 'MURID'
+                              ? 'violet'
+                              : 'neutral'
+                        }
+                      >
                         {categoryLabel(template.category)}
                       </Badge>
                     </TD>
-                    <TD className="text-[12px]">
-                      <span className="block font-medium text-ink-secondary">{signerLabel(template.signer)}</span>
-                      <span className="block text-ink-muted">{personModeLabel(template.personMode)}</span>
+                    <TD data-label="Penandatangan" className="text-[12px]">
+                      <span className="block font-medium text-ink-secondary">
+                        {signerLabel(template.signer)}
+                      </span>
+                      <span className="block text-ink-muted">
+                        {personModeLabel(template.personMode)}
+                      </span>
                     </TD>
-                    <TD className="text-[12px]">
+                    <TD data-label="Versi" className="text-[12px]">
                       <span className="block font-semibold tabular-nums text-ink">
                         v{template.version ?? '-'}
                       </span>
+                      <Button size="sm" variant="ghost" onClick={() => setHistory(template)}>
+                        Riwayat versi
+                      </Button>
                       {template.versionCreatedAt ? (
-                        <span className="block text-[11px] text-ink-muted">{template.versionCreatedAt}</span>
+                        <span className="block text-[11px] text-ink-muted">
+                          {template.versionCreatedAt}
+                        </span>
                       ) : null}
                       {template.versionId ? (
                         <div className="mt-1 flex gap-1">
@@ -741,14 +816,14 @@ export function TemplatesPage() {
                         </div>
                       ) : null}
                     </TD>
-                    <TD>
+                    <TD data-label="Status">
                       {template.active ? (
                         <Badge variant="success">Aktif</Badge>
                       ) : (
                         <Badge variant="warning">Nonaktif</Badge>
                       )}
                     </TD>
-                    <TD>
+                    <TD data-label="Aksi">
                       <div className="flex flex-wrap items-center justify-end gap-1">
                         <Button
                           variant="secondary"
@@ -765,13 +840,15 @@ export function TemplatesPage() {
                           size="sm"
                           onClick={() => setVersionFor(template)}
                         >
-                          <FileUp className="h-3.5 w-3.5" /> Versi
+                          <FileUp className="h-3.5 w-3.5" /> Unggah Versi Baru
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={() =>
-                            template.active ? setDeactivateTarget(template) : void toggleActive(template)
+                            template.active
+                              ? setDeactivateTarget(template)
+                              : void toggleActive(template)
                           }
                           title={template.active ? 'Nonaktifkan' : 'Aktifkan'}
                         >
@@ -790,22 +867,91 @@ export function TemplatesPage() {
             </Table>
           </TableWrapper>
         )}
+        {items.length > 0 && (
+          <Pagination
+            page={currentPage}
+            pages={pages}
+            perPage={10}
+            total={items.length}
+            label="template"
+            onPageChange={setPage}
+          />
+        )}
       </Card>
 
+      <Dialog
+        open={!!history}
+        onOpenChange={(open) => {
+          if (!open) setHistory(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Riwayat versi</DialogTitle>
+            <DialogDescription>{history?.label} · Waktu unggah dalam WIB</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            {versions.isLoading && <LoadingBlock />}
+            {versions.isError && (
+              <ErrorBlock
+                message="Riwayat belum dapat dimuat."
+                onRetry={() => void versions.refetch()}
+              />
+            )}
+            {versions.data?.length === 0 && <p>Belum ada versi tersimpan.</p>}
+            {history &&
+              versions.data?.map((version) => (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-3"
+                  key={version.id}
+                >
+                  <div className="min-w-0">
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                      <strong className="text-brand-dark">Versi {version.version}</strong>
+                      {version.id === history.versionId && <Badge variant="success">Saat ini</Badge>}
+                    </div>
+                    <p className="break-all text-sm">{version.originalFilename}</p>
+                    <p className="text-xs text-ink-muted">{version.createdAt}</p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    disabled={!!downloading}
+                    onClick={() =>
+                      void downloadVersion({ ...history, versionId: version.id }, 'source')
+                    }
+                  >
+                    Unduh v{version.version}
+                  </Button>
+                </div>
+              ))}
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
       <TemplateEditorDialog
-        open={editorOpen}
-        onOpenChange={setEditorOpen}
+        open={editorOpen || (params.get('baru') === '1' && !requestedVersion)}
+        onOpenChange={(open) => {
+          setEditorOpen(open);
+          if (!open) {
+            setEditing(null);
+            clearShortcut();
+          }
+        }}
         template={editing}
         codes={codesQuery.data ?? []}
+        maxBytes={templatesQuery.data?.maxTemplateBytes ?? 4194304}
         onSaved={refresh}
       />
 
       <VersionUploadDialog
-        open={!!versionFor}
+        open={!!(versionFor || requestedTemplate)}
         onOpenChange={(open) => {
-          if (!open) setVersionFor(null);
+          if (!open) {
+            setVersionFor(null);
+            clearShortcut();
+          }
         }}
-        template={versionFor}
+        template={versionFor ?? requestedTemplate ?? null}
+        maxBytes={templatesQuery.data?.maxTemplateBytes ?? 4194304}
         onSaved={refresh}
       />
 
@@ -817,8 +963,8 @@ export function TemplatesPage() {
         title="Nonaktifkan template?"
         description={
           <>
-            Template <strong>{deactivateTarget?.label}</strong> tidak akan muncul pada pilihan pembuatan surat.
-            Riwayat dan arsip lama tetap utuh.
+            Template <strong>{deactivateTarget?.label}</strong> tidak akan muncul pada pilihan
+            pembuatan surat. Riwayat dan arsip lama tetap utuh.
           </>
         }
         confirmLabel="Nonaktifkan"

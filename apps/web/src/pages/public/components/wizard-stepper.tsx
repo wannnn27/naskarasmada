@@ -1,7 +1,12 @@
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export const WIZARD_STEPS = ['Jenis Surat', 'Cari Personel', 'Isi Detail', 'Ringkasan & Unduh'] as const;
+export const WIZARD_STEPS = [
+  'Jenis Surat',
+  'Cari Personel',
+  'Isi Detail',
+  'Ringkasan & Unduh',
+] as const;
 
 export function WizardStepper({
   current,
@@ -13,27 +18,33 @@ export function WizardStepper({
   onSelect: (step: number) => void;
 }) {
   return (
-    <ol className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-line bg-card px-3 py-2.5 shadow-card sm:gap-2 sm:px-4">
+    <ol className="flex w-full items-center gap-1 px-2 py-2 sm:gap-2 sm:px-4">
       {WIZARD_STEPS.map((label, index) => {
         const step = index + 1;
         const active = current === step;
         const done = current > step;
         const enabled = reachable(step);
         return (
-          <li key={label} className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
+          <li
+            key={label}
+            className={cn(
+              'flex min-w-0 items-center gap-1 md:flex-1 md:gap-2 md:last:flex-none',
+              active ? 'flex-1' : 'shrink-0',
+            )}
+          >
             <button
               type="button"
               onClick={() => enabled && onSelect(step)}
               disabled={!enabled}
               aria-current={active ? 'step' : undefined}
               className={cn(
-                'flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors sm:px-2',
+                'flex min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors sm:px-2',
                 enabled ? 'hover:bg-subtle' : 'cursor-not-allowed',
               )}
             >
               <span
                 className={cn(
-                  'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold',
+                  'inline-flex h-7 w-7 lg:h-8 lg:w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold',
                   active
                     ? 'border-brand bg-brand text-white'
                     : done
@@ -45,7 +56,8 @@ export function WizardStepper({
               </span>
               <span
                 className={cn(
-                  'truncate text-[11.5px] font-semibold sm:text-[12.5px]',
+                  'text-xs font-semibold sm:text-sm lg:text-base',
+                  !active && 'sr-only md:not-sr-only',
                   active ? 'text-brand' : done ? 'text-emerald' : 'text-ink-muted',
                 )}
               >
@@ -54,7 +66,10 @@ export function WizardStepper({
             </button>
             {index < WIZARD_STEPS.length - 1 ? (
               <span
-                className={cn('hidden h-px w-4 shrink-0 sm:block', done ? 'bg-emerald-border' : 'bg-line')}
+                className={cn(
+                  'hidden h-px flex-1 md:block',
+                  done ? 'bg-emerald-border' : 'bg-line',
+                )}
                 aria-hidden="true"
               />
             ) : null}

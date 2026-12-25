@@ -1,0 +1,96 @@
+name: SIPENA
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      promote_staging:
+        type: boolean
+        default: false
+        description: Aktifkan hasil verifikasi di staging terproteksi
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SIPENA_TEST_DB: '1'
+      SIPENA_ISOLATED: '1'
+      STORAGE_ROOT: ${{ github.workspace }}/.ci-storage
+      COOKIE_SECURE: '0'
+      CORS_ORIGINS: http://localhost:5173
+      WEB_ORIGIN: http://localhost:5173
+      NUMBER_SUFFIX: SMADA
+      PUBLIC_LETTERS_ENABLED: "1"
+      E2E_BROWSER_CHANNEL: chromium
+      REQUIRE_PDF: '1'
+      LIBREOFFICE_PATH: /usr/bin/soffice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare isolated PostgreSQL
+        run: |
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run -d --name sipena-db -e POSTGRES_PASSWORD -p 127.0.0.1:5432:5432 postgres:18
+          for name in DATABASE_URL DATABASE_URL_UNPOOLED; do
+            echo "$name=postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:5432/postgres" >> "$GITHUB_ENV"
+          done
+          for name in JWT_SECRET SEED_ADMIN_PASSWORD SEED_OPERATOR_PASSWORD; do
+            value=A1$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --audit-level=high
+      - run: npm run prisma:generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: |
+          for attempt in {1..30}; do
+            docker exec sipena-db pg_isready -U postgres && break
+            sleep 2
+          done
+          docker exec sipena-db pg_isready -U postgres
+      - run: npm run prisma:deploy
+      - run: npm run db:seed
+      - run: sudo apt-get update && sudo apt-get install -y libreoffice-writer
+      - run: npm run qa:templates -w @esurat/api
+      - run: npm run test:e2e -w @esurat/api
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -w @esurat/web
+      - run: node ops/pack.mjs && bash -n ops/activate.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+        with:
+          name: sipena-release
+          path: release/sipena.tar.gz*
+          if-no-files-found: error
+          retention-days: 7
+
+  staging:
+    needs: verify
+    if: github.event.repository.private && github.event_name == 'workflow_dispatch' && inputs.promote_staging && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && vars.SIPENA_STAGE_ENABLED == 'true'
+    environment: staging
+    concurrency: sipena-staging
+    runs-on: [self-hosted, linux, sipena-staging]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ops
+      - uses: actions/download-artifact@v4
+        with:
+          name: sipena-release
+      - name: Aktivasi dan pemeriksaan staging
+        env:
+          SIPENA_ORIGIN: ${{ vars.SIPENA_ORIGIN }}
+        run: bash ops/activate.sh

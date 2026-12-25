@@ -29,7 +29,7 @@ const schema = z
 type FormValues = z.infer<typeof schema>;
 
 export function ChangePasswordPage() {
-  const { user, setUser } = useSession();
+  const { user, setUser, logout } = useSession();
   const navigate = useNavigate();
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -54,7 +54,9 @@ export function ChangePasswordPage() {
       setUser(null);
       navigate('/login', {
         replace: true,
-        state: { notice: 'Password berhasil diperbarui. Silakan masuk kembali dengan password baru.' },
+        state: {
+          notice: 'Password berhasil diperbarui. Silakan masuk kembali dengan password baru.',
+        },
       });
     } catch (error) {
       setErrors(fieldErrors(error));
@@ -68,7 +70,9 @@ export function ChangePasswordPage() {
         <div className="mb-5 flex items-center justify-center gap-3">
           <BrandLogo />
           <span className="leading-tight">
-            <strong className="block text-base font-extrabold tracking-wide text-ink">SIPENA</strong>
+            <strong className="block text-base font-extrabold tracking-wide text-ink">
+              SIPENA
+            </strong>
             <small className="block text-xs text-ink-muted">SMAN 2 Wonosari</small>
           </span>
         </div>
@@ -79,12 +83,18 @@ export function ChangePasswordPage() {
           </span>
           <h1 className="mt-3 text-xl font-extrabold tracking-tight text-ink">Ganti Password</h1>
           <p className="mt-1 text-[13px] text-ink-muted">
-            Akun <strong className="text-ink-secondary">{user?.username}</strong> wajib mengganti password
-            sementara sebelum melanjutkan. Setelah berhasil, Anda akan diminta masuk kembali.
+            <strong className="text-ink-secondary">{user?.username}</strong> ·{' '}
+            {user?.mustChangePassword
+              ? 'Ganti password sementara sebelum melanjutkan.'
+              : 'Gunakan password yang berbeda dari sebelumnya.'}{' '}
+            Setelah berhasil, Anda akan diminta masuk kembali.
           </p>
 
           {serverError ? (
-            <p role="alert" className="mt-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] font-medium text-crimson">
+            <p
+              role="alert"
+              className="mt-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] font-medium text-crimson"
+            >
               {serverError}
             </p>
           ) : null}
@@ -92,7 +102,7 @@ export function ChangePasswordPage() {
           <form className="mt-5 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
             <div>
               <Label htmlFor="currentPassword" required>
-                Password Saat Ini
+                {user?.mustChangePassword ? 'Password Sementara' : 'Password Saat Ini'}
               </Label>
               <Input
                 id="currentPassword"
@@ -100,13 +110,20 @@ export function ChangePasswordPage() {
                 autoComplete="current-password"
                 {...register('currentPassword')}
               />
-              <FieldError>{formErrors.currentPassword?.message ?? errors.currentPassword}</FieldError>
+              <FieldError>
+                {formErrors.currentPassword?.message ?? errors.currentPassword}
+              </FieldError>
             </div>
             <div>
               <Label htmlFor="newPassword" required>
                 Password Baru
               </Label>
-              <Input id="newPassword" type="password" autoComplete="new-password" {...register('newPassword')} />
+              <Input
+                id="newPassword"
+                type="password"
+                autoComplete="new-password"
+                {...register('newPassword')}
+              />
               <FieldHint>Minimal 12 karakter, mengandung huruf dan angka.</FieldHint>
               <FieldError>{formErrors.newPassword?.message ?? errors.newPassword}</FieldError>
             </div>
@@ -128,6 +145,13 @@ export function ChangePasswordPage() {
               {isSubmitting ? 'Menyimpan...' : 'Simpan Password Baru'}
             </Button>
           </form>
+          <Button
+            variant="ghost"
+            className="mt-2 w-full"
+            onClick={() => (user?.mustChangePassword ? void logout() : navigate('/admin'))}
+          >
+            {user?.mustChangePassword ? 'Keluar dari akun' : 'Kembali ke ruang kerja'}
+          </Button>
         </div>
       </div>
     </main>

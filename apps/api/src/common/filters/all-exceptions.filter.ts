@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common';
+import { PublicServiceUnavailableException } from '../http/service-unavailable.exception';
 import { Request, Response } from 'express';
 
 interface ErrorBody {
@@ -26,13 +27,34 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = context.getResponse<Response>();
     const request = context.getRequest<Request>();
 
-    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    const status =
+      exception instanceof HttpException
+        ? exception.getStatus()
+        : exception instanceof Error && 'type' in exception && exception.type === 'entity.too.large'
+          ? HttpStatus.PAYLOAD_TOO_LARGE
+          : HttpStatus.INTERNAL_SERVER_ERROR;
     let message = 'Terjadi kesalahan pada server';
     let details: unknown;
     let error = 'Internal Server Error';
 
-    if (exception instanceof HttpException) {
-      status = exception.getStatus();
+    if (status >= 500) {
+      this.logger.error({ requestId: response.getHeader('X-Request-Id'), status });
+      if (status === HttpStatus.SERVICE_UNAVAILABLE) {
+        error = 'Service Unavailable';
+        message = 'Layanan sementara tidak tersedia';
+        if (exception instanceof PublicServiceUnavailableException) {
+          message = exception.message;
+          if (exception.reason === 'paid_plan_required') details = { reason: exception.reason };
+        }
+      }
+    } else if (status === HttpStatus.PAYLOAD_TOO_LARGE) {
+      error = 'Payload Too Large';
+      message = 'Ukuran data melebihi batas';
+    } else if (!request.route) {
+      // Error parser JSON, URI atau rute tak dikenal bisa menyertakan data mentah.
+      error = 'Request Error';
+      message = status === 404 ? 'Rute tidak ditemukan' : 'Permintaan tidak valid';
+    } else if (exception instanceof HttpException) {
       const body = exception.getResponse();
       if (typeof body === 'string') {
         message = body;
@@ -52,16 +74,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
           details = payload.details;
         }
       }
-      if (status >= 500) {
-        this.logger.error(`HTTP ${status} ${request.method} ${request.url}`);
-      }
-    } else {
-      this.logger.error(
-        `Unhandled error ${request.method} ${request.url}: ${
-          exception instanceof Error ? exception.message : String(exception)
-        }`,
-        exception instanceof Error ? exception.stack : undefined,
-      );
     }
 
     const body: ErrorBody = {
@@ -69,7 +81,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error,
       message,
       details,
-      path: request.originalUrl,
+      path: request.route?.path ?? '/',
       timestamp: new Date().toISOString(),
     };
     response.status(status).json(body);

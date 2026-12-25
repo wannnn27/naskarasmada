@@ -19,5 +19,9 @@ describe('NumberingService', () => {
       letterNumber: '000/007/SMADA/2026',
     });
     expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [sql, ...params] = queryRaw.mock.calls[0];
+    expect(Array.isArray(sql.raw)).toBe(true);
+    expect(params).toEqual(['000', 2026]);
+    expect(sql.join('')).not.toContain('000');
   });
 });

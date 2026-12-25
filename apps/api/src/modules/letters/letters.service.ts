@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import {
   BadRequestException,
   ConflictException,
@@ -24,6 +25,7 @@ import {
   formatWibTimestamp,
   normalizeText,
   wibDayRange,
+  wibToday,
 } from '../../common/utils/date';
 import { csvCell, sanitizeFilename } from '../../common/utils/text';
 import { LetterContextService, PreparedLetter } from './letter-context.service';
@@ -37,8 +39,7 @@ import {
 } from './dto/letter.dto';
 import { LetterTemplatesService } from '../letter-templates/letter-templates.service';
 
-const DOCX_MIME =
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF_MIME = 'application/pdf';
 
 interface ActorMeta {
@@ -87,24 +88,12 @@ export class LettersService {
         linebreaks: true,
         delimiters: { start: '{{', end: '}}' },
         nullGetter: () => '',
+        errorLogging: false,
       });
       doc.render(context);
-    } catch (error) {
-      const tagErrors =
-        error && typeof error === 'object' && 'properties' in error
-          ? ((error as { properties?: { errors?: Array<{ properties?: { id?: string; context?: string } }> } })
-              .properties?.errors ?? [])
-          : [];
-      const detail = tagErrors
-        .slice(0, 3)
-        .map((item) => item.properties?.context ?? item.properties?.id ?? 'tag')
-        .join(', ');
-      this.logger.error(`Render DOCX gagal: ${detail || (error instanceof Error ? error.message : 'unknown')}`);
-      throw new Error(
-        detail
-          ? `Template memuat tag yang tidak dapat diproses: ${detail}`
-          : 'Template gagal dirender',
-      );
+    } catch {
+      this.logger.error('Render DOCX gagal');
+      throw new Error('Template gagal dirender');
     }
     return doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   }
@@ -129,34 +118,52 @@ export class LettersService {
     return `${manual ? 'M' : 'A'}:${number.toUpperCase()}`;
   }
 
+  private async readVerified(file: { storageKey: string; sha256: string }) {
+    const data = await this.storage.get(file.storageKey);
+    if (this.sha256(data) !== file.sha256)
+      throw new InternalServerErrorException('Dokumen arsip gagal diverifikasi');
+    return data;
+  }
+
   private async persistArtifact(
     letterId: string,
     buffer: Buffer,
     format: 'docx' | 'pdf',
     filename: string,
-  ): Promise<void> {
+  ) {
     const sha256 = this.sha256(buffer);
     const storageKey = this.storage.buildLetterKey(letterId, sha256, format);
-    await this.storage.put(storageKey, buffer);
-    await this.prisma.archiveFile.upsert({
-      where: { letterId_format: { letterId, format: format === 'pdf' ? 'PDF' : 'DOCX' } },
-      create: {
-        letterId,
-        format: format === 'pdf' ? 'PDF' : 'DOCX',
-        filename,
-        mimeType: format === 'pdf' ? PDF_MIME : DOCX_MIME,
-        size: buffer.length,
-        sha256,
-        storageKey,
+    // Serialize only publication, never hold a DB lock while running LibreOffice.
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Letter" WHERE id=${letterId} FOR UPDATE`;
+        const prior = await tx.archiveFile.findUnique({
+          where: { letterId_format: { letterId, format: format === 'pdf' ? 'PDF' : 'DOCX' } },
+        });
+        if (prior && (format === 'pdf' || prior.sha256 === sha256)) return prior;
+        await this.storage.put(storageKey, buffer);
+        return tx.archiveFile.upsert({
+          where: { letterId_format: { letterId, format: format === 'pdf' ? 'PDF' : 'DOCX' } },
+          create: {
+            letterId,
+            format: format === 'pdf' ? 'PDF' : 'DOCX',
+            filename,
+            mimeType: format === 'pdf' ? PDF_MIME : DOCX_MIME,
+            size: buffer.length,
+            sha256,
+            storageKey,
+          },
+          update: {
+            filename,
+            mimeType: format === 'pdf' ? PDF_MIME : DOCX_MIME,
+            size: buffer.length,
+            sha256,
+            storageKey,
+          },
+        });
       },
-      update: {
-        filename,
-        mimeType: format === 'pdf' ? PDF_MIME : DOCX_MIME,
-        size: buffer.length,
-        sha256,
-        storageKey,
-      },
-    });
+      { timeout: 15000 },
+    );
   }
 
   /**
@@ -169,163 +176,205 @@ export class LettersService {
     meta: ActorMeta,
   ): Promise<RenderedFile> {
     const prepared = await this.context.prepare(dto, actor);
-    const compiled = await this.storage.get(prepared.version.compiledStorageKey);
+    const compiled = await this.readVerified({
+      storageKey: prepared.version.compiledStorageKey,
+      sha256: prepared.version.compiledSha256,
+    });
     const requestId = normalizeText(dto.requestId) || randomUUID();
     const actorName = actor?.username ?? 'public';
     const actorRole = actor?.role ?? 'PUBLIC';
 
-    const { letter } = await this.prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${this.advisoryKey(requestId)})`;
+    const { letter } = await this.prisma
+      .$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${this.advisoryKey(requestId)})`;
 
-        const existing = await tx.letter.findUnique({ where: { requestId } });
-        if (existing) {
-          if (existing.actorName !== actorName || existing.actorRole !== actorRole) {
-            throw new ForbiddenException({
-              message: 'Permintaan ini milik pengguna lain. Mulai surat baru.',
-              details: { requestId: 'permintaan milik pengguna lain' },
-            });
+          const existing = await tx.letter.findUnique({ where: { requestId } });
+          if (existing) {
+            if (existing.actorName !== actorName || existing.actorRole !== actorRole) {
+              throw new ForbiddenException({
+                message: 'Permintaan ini milik pengguna lain. Mulai surat baru.',
+                details: { requestId: 'permintaan milik pengguna lain' },
+              });
+            }
+            if (existing.payloadHash !== prepared.payloadHash) {
+              throw new ConflictException({
+                message: 'Data surat atau data master telah berubah sejak permintaan pertama.',
+                details: { requestId: 'isi surat tidak lagi sama' },
+              });
+            }
+            if (existing.templateSha256 !== prepared.version.compiledSha256) {
+              throw new ConflictException({
+                message: 'Template surat telah berubah sejak permintaan pertama.',
+                details: { requestId: 'versi template berubah' },
+              });
+            }
+            if (
+              existing.status === 'RENDERING' &&
+              Date.now() - existing.updatedAt.getTime() < 10 * 60_000
+            ) {
+              throw new ConflictException({
+                message: 'Permintaan yang sama masih sedang diproses.',
+                details: { requestId: 'sedang diproses' },
+              });
+            }
+            if (existing.status === 'CANCELLED') {
+              throw new ConflictException({
+                message: 'Surat dengan permintaan ini sudah dibatalkan.',
+                details: { requestId: 'sudah dibatalkan' },
+              });
+            }
+            if (existing.status !== 'GENERATED') {
+              const claimed = await tx.letter.update({
+                where: { id: existing.id, status: existing.status, updatedAt: existing.updatedAt },
+                data: { status: 'RENDERING', updatedAt: new Date(), failedAt: null, error: null },
+              });
+              return { letter: claimed, created: false };
+            }
+            return { letter: existing, created: false };
           }
-          if (existing.payloadHash !== prepared.payloadHash) {
-            throw new ConflictException({
-              message: 'Data surat atau data master telah berubah sejak permintaan pertama.',
-              details: { requestId: 'isi surat tidak lagi sama' },
-            });
-          }
-          if (existing.templateSha256 !== prepared.version.compiledSha256) {
-            throw new ConflictException({
-              message: 'Template surat telah berubah sejak permintaan pertama.',
-              details: { requestId: 'versi template berubah' },
-            });
-          }
-          if (
-            existing.status === 'RENDERING' &&
-            Date.now() - existing.updatedAt.getTime() < 10 * 60_000
-          ) {
-            throw new ConflictException({
-              message: 'Permintaan yang sama masih sedang diproses.',
-              details: { requestId: 'sedang diproses' },
-            });
-          }
-          if (existing.status === 'CANCELLED') {
-            throw new ConflictException({
-              message: 'Surat dengan permintaan ini sudah dibatalkan.',
-              details: { requestId: 'sudah dibatalkan' },
-            });
-          }
-          return { letter: existing, created: false };
-        }
 
-        let letterNumber: string;
-        let numberKey: string;
-        const manual = !!prepared.customNumber;
-        const isTaken = async (number: string, key: string) =>
-          tx.letter.findFirst({
-            where: { OR: [{ numberKey: key }, { letterNumber: number }] },
-            select: { id: true },
+          let letterNumber: string;
+          let numberKey: string;
+          const manual = !!prepared.customNumber;
+          const isTaken = async (number: string, key: string) => {
+            // Nomor manual dapat sama dengan hasil counter otomatis.
+            const canonical = number.toUpperCase();
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(${this.advisoryKey('number:' + canonical)})`;
+            return tx.letter.findFirst({
+              where: {
+                OR: [
+                  { numberKey: { in: [key, 'M:' + canonical, 'A:' + canonical] } },
+                  { letterNumber: { equals: number, mode: 'insensitive' } },
+                ],
+              },
+              select: { id: true },
+            });
+          };
+
+          if (manual) {
+            letterNumber = prepared.customNumber;
+            numberKey = this.numberKeyFor(letterNumber, true);
+            if (await isTaken(letterNumber, numberKey)) {
+              throw new ConflictException({
+                message: 'Nomor surat sudah digunakan',
+                details: { nomorSuratCustom: 'nomor harus unik' },
+              });
+            }
+          } else {
+            // Nomor lama (termasuk duplikat warisan) tidak memiliki numberKey,
+            // sehingga pengecekan juga membandingkan letterNumber apa adanya.
+            let allocated: { letterNumber: string; sequence: number } | null = null;
+            for (let attempt = 0; attempt < 100; attempt += 1) {
+              const candidate = await this.numbering.allocate(
+                tx,
+                prepared.archiveCode,
+                prepared.year,
+              );
+              const key = this.numberKeyFor(candidate.letterNumber, false);
+              if (!(await isTaken(candidate.letterNumber, key))) {
+                allocated = candidate;
+                break;
+              }
+            }
+            if (!allocated) {
+              throw new InternalServerErrorException(
+                'Nomor surat otomatis tidak dapat dialokasikan. Hubungi admin TU.',
+              );
+            }
+            letterNumber = allocated.letterNumber;
+            numberKey = this.numberKeyFor(letterNumber, false);
+          }
+
+          const finalContext = { ...prepared.context, nomor_surat: letterNumber };
+          const recipients = prepared.people.map((person, index) => ({
+            kind: person.kind,
+            employeeId: person.kind === 'EMPLOYEE' ? person.recordId : null,
+            studentId: person.kind === 'STUDENT' ? person.recordId : null,
+            name: person.name,
+            identifier: person.identifier,
+            position: index + 1,
+            snapshot: person.fields as Prisma.InputJsonValue,
+          }));
+
+          const createdLetter = await tx.letter.create({
+            data: {
+              requestId,
+              numberKey,
+              letterNumber,
+              status: 'RENDERING',
+              letterTypeKey: prepared.template.key,
+              letterTypeLabel: prepared.template.label,
+              category: prepared.template.category,
+              templateId: prepared.template.id,
+              templateVersionId: prepared.version.id,
+              templateVersion: prepared.version.version,
+              templateSha256: prepared.version.compiledSha256,
+              archiveCode: prepared.archiveCode,
+              letterDate: new Date(`${prepared.letterDate}T00:00:00.000Z`),
+              applicantName: prepared.applicantName,
+              applicantIdentifier: prepared.applicantIdentifier || null,
+              purpose: prepared.purpose.slice(0, 500) || null,
+              payload: prepared.payload as Prisma.InputJsonValue,
+              payloadSnapshot: {
+                ...prepared.payload,
+                number: letterNumber,
+                context: finalContext,
+              } as Prisma.InputJsonValue,
+              templateSnapshot: {
+                id: prepared.template.id,
+                key: prepared.template.key,
+                label: prepared.template.label,
+                version: prepared.version.version,
+                sha256: prepared.version.compiledSha256,
+                originalFilename: prepared.version.originalFilename,
+              } as Prisma.InputJsonValue,
+              payloadHash: prepared.payloadHash,
+              createdById: actor?.id ?? null,
+              actorName,
+              actorRole,
+              primaryEmployeeId:
+                prepared.primary?.kind === 'EMPLOYEE' ? prepared.primary.recordId : null,
+              primaryStudentId:
+                prepared.primary?.kind === 'STUDENT' ? prepared.primary.recordId : null,
+              recipients: { create: recipients },
+            },
           });
 
-        if (manual) {
-          letterNumber = prepared.customNumber;
-          numberKey = this.numberKeyFor(letterNumber, true);
-          if (await isTaken(letterNumber, numberKey)) {
-            throw new ConflictException({
-              message: 'Nomor surat sudah digunakan',
-              details: { nomorSuratCustom: 'nomor harus unik' },
-            });
-          }
-        } else {
-          // Nomor lama (termasuk duplikat warisan) tidak memiliki numberKey,
-          // sehingga pengecekan juga membandingkan letterNumber apa adanya.
-          let allocated: { letterNumber: string; sequence: number } | null = null;
-          for (let attempt = 0; attempt < 100; attempt += 1) {
-            const candidate = await this.numbering.allocate(
-              tx,
-              prepared.archiveCode,
-              prepared.year,
-            );
-            const key = this.numberKeyFor(candidate.letterNumber, false);
-            if (!(await isTaken(candidate.letterNumber, key))) {
-              allocated = candidate;
-              break;
-            }
-          }
-          if (!allocated) {
-            throw new InternalServerErrorException(
-              'Nomor surat otomatis tidak dapat dialokasikan. Hubungi admin TU.',
-            );
-          }
-          letterNumber = allocated.letterNumber;
-          numberKey = this.numberKeyFor(letterNumber, false);
+          return { letter: createdLetter, created: true };
+        },
+        { timeout: 20_000 },
+      )
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new ConflictException('Nomor atau permintaan surat sudah digunakan');
         }
+        throw error;
+      });
 
-        const finalContext = { ...prepared.context, nomor_surat: letterNumber };
-        const recipients = prepared.people.map((person, index) => ({
-          kind: person.kind,
-          employeeId: person.kind === 'EMPLOYEE' ? person.recordId : null,
-          studentId: person.kind === 'STUDENT' ? person.recordId : null,
-          name: person.name,
-          identifier: person.identifier,
-          position: index + 1,
-          snapshot: person.fields as Prisma.InputJsonValue,
-        }));
-
-        const createdLetter = await tx.letter.create({
-          data: {
-            requestId,
-            numberKey,
-            letterNumber,
-            status: 'RENDERING',
-            letterTypeKey: prepared.template.key,
-            letterTypeLabel: prepared.template.label,
-            category: prepared.template.category,
-            templateId: prepared.template.id,
-            templateVersionId: prepared.version.id,
-            templateVersion: prepared.version.version,
-            templateSha256: prepared.version.compiledSha256,
-            archiveCode: prepared.archiveCode,
-            letterDate: new Date(`${prepared.letterDate}T00:00:00.000Z`),
-            applicantName: prepared.applicantName,
-            applicantIdentifier: prepared.applicantIdentifier || null,
-            purpose: prepared.purpose.slice(0, 500) || null,
-            payload: prepared.payload as Prisma.InputJsonValue,
-            payloadSnapshot: {
-              ...prepared.payload,
-              number: letterNumber,
-              context: finalContext,
-            } as Prisma.InputJsonValue,
-            templateSnapshot: {
-              id: prepared.template.id,
-              key: prepared.template.key,
-              label: prepared.template.label,
-              version: prepared.version.version,
-              sha256: prepared.version.compiledSha256,
-              originalFilename: prepared.version.originalFilename,
-            } as Prisma.InputJsonValue,
-            payloadHash: prepared.payloadHash,
-            createdById: actor?.id ?? null,
-            actorName,
-            actorRole,
-            primaryEmployeeId: prepared.primary?.kind === 'EMPLOYEE' ? prepared.primary.recordId : null,
-            primaryStudentId: prepared.primary?.kind === 'STUDENT' ? prepared.primary.recordId : null,
-            recipients: { create: recipients },
-          },
-        });
-
-        return { letter: createdLetter, created: true };
-      },
-      { timeout: 20_000 },
-    );
-
-    return this.renderAndStore(letter, prepared, compiled, actor, actorRole, meta, dto.output);
+    try {
+      return await this.renderAndStore(letter, prepared, compiled, actor, meta, dto.output);
+    } catch (error) {
+      // Pertahankan DOCX yang sudah terbit bila konversi PDF gagal.
+      await this.prisma.letter.updateMany({
+        where: { id: letter.id, status: 'RENDERING', updatedAt: letter.updatedAt },
+        data: { status: 'FAILED', failedAt: new Date(), error: 'Penyimpanan surat gagal' },
+      });
+      throw error;
+    }
   }
 
   private async renderAndStore(
-    letter: { id: string; letterNumber: string | null; status: string; payloadSnapshot: Prisma.JsonValue },
+    letter: {
+      updatedAt: Date;
+      id: string;
+      letterNumber: string | null;
+      status: string;
+      payloadSnapshot: Prisma.JsonValue;
+    },
     prepared: PreparedLetter,
     compiled: Buffer,
     actor: AuthUser | undefined,
-    actorRole: string,
     meta: ActorMeta,
     requestedFormat: 'docx' | 'pdf',
   ): Promise<RenderedFile> {
@@ -336,7 +385,7 @@ export class LettersService {
     let filename = this.buildFilename(prepared, 'docx');
 
     if (letter.status === 'GENERATED' && existing) {
-      docx = await this.storage.get(existing.storageKey);
+      docx = await this.readVerified(existing);
       filename = existing.filename;
     } else {
       const snapshot = (letter.payloadSnapshot ?? {}) as { context?: Record<string, unknown> };
@@ -347,14 +396,13 @@ export class LettersService {
       };
       try {
         docx = this.renderDocx(compiled, context);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Render gagal';
+      } catch {
         await this.prisma.letter.update({
-          where: { id: letter.id },
+          where: { id: letter.id, status: 'RENDERING', updatedAt: letter.updatedAt },
           data: {
             status: 'FAILED',
             failedAt: new Date(),
-            error: message.slice(0, 1000),
+            error: 'Render dokumen gagal',
           },
         });
         await this.audit.record({
@@ -368,13 +416,12 @@ export class LettersService {
         });
         throw new InternalServerErrorException({
           message: 'Dokumen gagal dibuat. Hubungi admin TU.',
-          details: { _form: message },
         });
       }
 
       await this.persistArtifact(letter.id, docx, 'docx', filename);
       await this.prisma.letter.update({
-        where: { id: letter.id },
+        where: { id: letter.id, status: 'RENDERING', updatedAt: letter.updatedAt },
         data: {
           status: 'GENERATED',
           generatedAt: new Date(),
@@ -398,12 +445,26 @@ export class LettersService {
     }
 
     if (requestedFormat === 'pdf') {
+      const stored =
+        existing &&
+        (await this.prisma.archiveFile.findUnique({
+          where: { letterId_format: { letterId: letter.id, format: 'PDF' } },
+        }));
+      if (stored)
+        return {
+          buffer: await this.readVerified(stored),
+          filename: stored.filename,
+          mimeType: PDF_MIME,
+          letterNumber: letter.letterNumber ?? '',
+          letterId: letter.id,
+          status: 'GENERATED',
+        };
       const pdf = await this.pdf.convert(docx, prepared.template.key);
       const pdfFilename = this.buildFilename(prepared, 'pdf');
-      await this.persistArtifact(letter.id, pdf, 'pdf', pdfFilename);
+      const published = await this.persistArtifact(letter.id, pdf, 'pdf', pdfFilename);
       return {
-        buffer: pdf,
-        filename: pdfFilename,
+        buffer: await this.readVerified(published),
+        filename: published.filename,
         mimeType: PDF_MIME,
         letterNumber: letter.letterNumber ?? '',
         letterId: letter.id,
@@ -430,11 +491,14 @@ export class LettersService {
   async listTypes(actor: AuthUser | undefined) {
     const role = actor?.role ?? 'PUBLIC';
     const items = await this.templates.listForRole(role);
-    const codes = role === 'PUBLIC' ? [] : await this.prisma.archiveCode.findMany({
-      where: { active: true },
-      select: { kode: true, keterangan: true },
-      orderBy: { kode: 'asc' },
-    });
+    const codes =
+      role === 'PUBLIC'
+        ? []
+        : await this.prisma.archiveCode.findMany({
+            where: { active: true },
+            select: { kode: true, keterangan: true },
+            orderBy: { kode: 'asc' },
+          });
     return {
       items: items.map((item) => ({
         ...item,
@@ -445,51 +509,6 @@ export class LettersService {
         ),
       })),
       publicGenerationEnabled: this.config.publicLettersEnabled,
-    };
-  }
-
-  async search(query: { q: string; kategori: 'guru' | 'murid'; limit: number }) {
-    const q = normalizeText(query.q);
-    if (q.length < 2) return { items: [] };
-    if (query.kategori === 'guru') {
-      const rows = await this.prisma.employee.findMany({
-        where: {
-          active: true,
-          OR: [{ nama: { contains: q, mode: 'insensitive' } }, { nip: { contains: q } }],
-        },
-        select: { nip: true, nama: true, jabatan: true },
-        orderBy: { nama: 'asc' },
-        take: query.limit,
-      });
-      return {
-        items: rows.map((row) => ({
-          id: row.nip,
-          name: row.nama,
-          identifier: row.nip,
-          detail: row.jabatan,
-        })),
-      };
-    }
-    const rows = await this.prisma.student.findMany({
-      where: {
-        active: true,
-        OR: [
-          { nama: { contains: q, mode: 'insensitive' } },
-          { nis: { contains: q } },
-          { nisn: { contains: q } },
-        ],
-      },
-      select: { nis: true, nisn: true, nama: true, kelas: true },
-      orderBy: [{ kelas: 'asc' }, { nama: 'asc' }],
-      take: query.limit,
-    });
-    return {
-      items: rows.map((row) => ({
-        id: row.nis,
-        name: row.nama,
-        identifier: row.nis,
-        detail: `${row.kelas} · NISN ${row.nisn}`,
-      })),
     };
   }
 
@@ -511,7 +530,7 @@ export class LettersService {
     if (query.operator) where.actorName = query.operator;
     if (query.start || query.end) {
       const start = query.start ?? '2000-01-01';
-      const end = query.end ?? new Date().toISOString().slice(0, 10);
+      const end = query.end ?? wibToday();
       if (start > end) {
         throw new BadRequestException({
           message: 'Rentang tanggal tidak valid',
@@ -531,18 +550,48 @@ export class LettersService {
     return where;
   }
 
+  async recoverStale() {
+    return this.prisma.letter.updateMany({
+      where: { status: 'RENDERING', updatedAt: { lt: new Date(Date.now() - 10 * 60_000) } },
+      data: {
+        status: 'FAILED',
+        failedAt: new Date(),
+        error: 'Pemrosesan melewati 10 menit. Periksa arsip sebelum mengulang.',
+      },
+    });
+  }
+
+  async onModuleInit() {
+    await this.recoverStale();
+  }
+
   async history(query: LetterHistoryQueryDto) {
+    await this.recoverStale();
     const where = this.historyWhere(query);
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.letter.count({ where }),
       this.prisma.letter.findMany({
         where,
-        orderBy: { createdAt: query.order },
+        orderBy: [{ createdAt: query.order }, { id: query.order }],
         skip: (query.page - 1) * query.perPage,
         take: query.perPage,
-        include: {
+        select: {
+          id: true,
+          letterNumber: true,
+          letterTypeKey: true,
+          letterTypeLabel: true,
+          category: true,
+          status: true,
+          applicantName: true,
+          applicantIdentifier: true,
+          purpose: true,
+          actorName: true,
+          actorRole: true,
+          createdAt: true,
+          createdById: true,
+          letterDate: true,
           files: { select: { format: true } },
-          recipients: { select: { name: true, identifier: true, position: true } },
+          recipients: { select: { name: true, position: true } },
         },
       }),
     ]);
@@ -563,9 +612,7 @@ export class LettersService {
         createdAt: row.createdAt.toISOString(),
         createdAtDisplay: formatWibTimestamp(row.createdAt),
         letterDate: row.letterDate.toISOString().slice(0, 10),
-        recipients: row.recipients
-          .sort((a, b) => a.position - b.position)
-          .map((item) => item.name),
+        recipients: row.recipients.sort((a, b) => a.position - b.position).map((item) => item.name),
         formats: row.files.map((file) => file.format),
       })),
       total,
@@ -605,7 +652,7 @@ export class LettersService {
       createdAtDisplay: formatWibTimestamp(letter.createdAt),
       updatedAt: letter.updatedAt.toISOString(),
       generatedAt: letter.generatedAt?.toISOString() ?? null,
-      error: letter.error,
+      error: letter.error ? 'Pembuatan surat gagal. Hubungi admin TU.' : null,
       template: letter.templateSnapshot,
       templateVersion: letter.templateVersion,
       payload: letter.payload,
@@ -648,16 +695,22 @@ export class LettersService {
       });
     }
 
-    const updated = await this.prisma.letter.update({
-      where: { id },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancelledById: actor.id,
-        cancelledBy: actor.username,
-        cancelReason: reason.slice(0, 300),
-      },
-    });
+    const updated = await this.prisma.letter
+      .update({
+        where: { id, status: letter.status, updatedAt: letter.updatedAt },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancelledById: actor.id,
+          cancelledBy: actor.username,
+          cancelReason: reason.slice(0, 300),
+        },
+      })
+      .catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+          throw new ConflictException('Status berubah, periksa kembali riwayat surat.');
+        throw error;
+      });
 
     await this.audit.record({
       actor,
@@ -697,23 +750,14 @@ export class LettersService {
 
     let file = letter.files.find((item) => item.format === (format === 'pdf' ? 'PDF' : 'DOCX'));
     if (!file && format === 'pdf') {
-      const docx = await this.storage.get(docxFile.storageKey);
+      const docx = await this.readVerified(docxFile);
       const pdf = await this.pdf.convert(docx, letter.letterTypeKey);
       const filename = docxFile.filename.replace(/\.docx$/i, '.pdf');
-      await this.persistArtifact(letter.id, pdf, 'pdf', filename);
-      file =
-        (await this.prisma.archiveFile.findFirst({
-          where: { letterId: letter.id, format: 'PDF' },
-        })) ?? undefined;
-      if (!file) throw new InternalServerErrorException('Gagal menyimpan PDF');
+      file = await this.persistArtifact(letter.id, pdf, 'pdf', filename);
     }
     if (!file) throw new NotFoundException('Format dokumen tidak tersedia');
 
-    const buffer = await this.storage.get(file.storageKey);
-    if (this.sha256(buffer) !== file.sha256) {
-      this.logger.error(`Checksum arsip tidak cocok untuk surat ${letter.id} (${file.format})`);
-      throw new InternalServerErrorException('Dokumen arsip gagal diverifikasi (checksum tidak cocok)');
-    }
+    const buffer = await this.readVerified(file);
 
     await this.audit.record({
       actor,
@@ -728,7 +772,7 @@ export class LettersService {
     return {
       buffer,
       filename: file.filename,
-      mimeType: file.mimeType,
+      mimeType: file.format === 'PDF' ? PDF_MIME : DOCX_MIME,
     };
   }
 
@@ -736,7 +780,7 @@ export class LettersService {
     query: LetterHistoryQueryDto,
     actor: AuthUser,
     meta: ActorMeta,
-  ): Promise<{ buffer: Buffer; filename: string }> {
+  ): Promise<{ buffer: Readable; filename: string }> {
     const file = await this.exportCsv(query);
     await this.audit.record({
       actor,
@@ -749,13 +793,13 @@ export class LettersService {
     return file;
   }
 
-  async exportCsv(query: LetterHistoryQueryDto): Promise<{ buffer: Buffer; filename: string }> {
+  async exportCsv(query: LetterHistoryQueryDto): Promise<{ buffer: Readable; filename: string }> {
     const where = this.historyWhere(query);
-    const rows = await this.prisma.letter.findMany({
-      where,
-      orderBy: { createdAt: query.order },
-      take: 5000,
-    });
+    const buffer = Readable.from(this.csvRows(where, query.order), { objectMode: false });
+    return { buffer, filename: 'riwayat-surat-' + wibToday() + '.csv' };
+  }
+
+  private async *csvRows(where: Prisma.LetterWhereInput, order: 'asc' | 'desc') {
     const header = [
       'nomor_surat',
       'dibuat',
@@ -768,30 +812,50 @@ export class LettersService {
       'operator',
       'versi_template',
     ];
-    const lines = [header.join(',')];
-    for (const row of rows) {
-      lines.push(
-        [
-          row.letterNumber ?? '',
-          formatWibTimestamp(row.createdAt),
-          row.letterTypeLabel,
-          row.applicantName,
-          row.applicantIdentifier ?? '',
-          row.category,
-          row.purpose ?? '',
-          row.status,
-          row.actorName,
-          row.templateVersion ?? '',
-        ]
-          .map((value) => csvCell(value))
-          .map((value) => `"${String(value).replace(/"/g, '""')}"`)
-          .join(','),
-      );
+    yield '\uFEFF' + header.join(',');
+    let cursor: string | undefined;
+    while (true) {
+      const rows = await this.prisma.letter.findMany({
+        where,
+        orderBy: [{ createdAt: order }, { id: order }],
+        take: 500,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: {
+          id: true,
+          letterNumber: true,
+          createdAt: true,
+          letterTypeLabel: true,
+          applicantName: true,
+          applicantIdentifier: true,
+          category: true,
+          purpose: true,
+          status: true,
+          actorName: true,
+          templateVersion: true,
+        },
+      });
+      for (const row of rows) {
+        yield (
+          '\r\n' +
+          [
+            row.letterNumber ?? '',
+            formatWibTimestamp(row.createdAt),
+            row.letterTypeLabel,
+            row.applicantName,
+            row.applicantIdentifier ?? '',
+            row.category,
+            row.purpose ?? '',
+            row.status,
+            row.actorName,
+            row.templateVersion ?? '',
+          ]
+            .map((value) => csvCell(value))
+            .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+            .join(',')
+        );
+      }
+      if (rows.length < 500) return;
+      cursor = rows.at(-1)?.id;
     }
-    const buffer = Buffer.from(`\uFEFF${lines.join('\r\n')}`, 'utf8');
-    return {
-      buffer,
-      filename: `riwayat-surat-${new Date().toISOString().slice(0, 10)}.csv`,
-    };
   }
 }

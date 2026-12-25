@@ -64,20 +64,20 @@ export function ArchivesPage() {
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard
           label="Berkas tersimpan"
-          value={formatNumber(query.data?.summary.files ?? 0)}
+          value={query.data ? formatNumber(query.data?.summary.files ?? 0) : '—'}
           hint="Word dan PDF final"
           icon={<Archive className="h-5 w-5" />}
         />
         <StatCard
           label="Ukuran penyimpanan"
-          value={formatBytes(query.data?.summary.bytes ?? 0)}
+          value={query.data ? formatBytes(query.data?.summary.bytes ?? 0) : '—'}
           hint="Penyimpanan privat di luar direktori publik"
           icon={<HardDrive className="h-5 w-5" />}
           tone="violet"
         />
         <StatCard
           label="Hasil filter"
-          value={formatNumber(query.data?.total ?? 0)}
+          value={query.data ? formatNumber(query.data?.total ?? 0) : '—'}
           hint="Berkas pada filter saat ini"
           icon={<Search className="h-5 w-5" />}
           tone="success"
@@ -134,7 +134,10 @@ export function ArchivesPage() {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Arsip surat belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Arsip surat belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
           <EmptyState
@@ -164,38 +167,57 @@ export function ArchivesPage() {
                 <TBody>
                   {query.data.items.map((item) => (
                     <TR key={item.id}>
-                      <TD>
+                      <TD data-label="Berkas">
                         <div className="flex items-center gap-2">
-                          <Badge variant={item.format === 'PDF' ? 'violet' : 'brand'}>{item.format}</Badge>
-                          <span className="max-w-[220px] truncate text-[12px] text-ink-muted" title={item.filename}>
+                          <Badge variant={item.format === 'PDF' ? 'violet' : 'brand'}>
+                            {item.format}
+                          </Badge>
+                          <span
+                            className="max-w-[220px] truncate text-[12px] text-ink-muted"
+                            title={item.filename}
+                          >
                             {item.filename}
                           </span>
                         </div>
                       </TD>
-                      <TD className="whitespace-nowrap font-semibold text-ink">
+                      <TD
+                        data-label="Nomor Surat"
+                        className="whitespace-nowrap font-semibold text-ink"
+                      >
                         {item.letterNumber ? (
-                          <Link to={`/admin/riwayat/${item.letterId}`} className="hover:text-brand hover:underline">
+                          <Link
+                            to={`/admin/riwayat/${item.letterId}`}
+                            className="hover:text-brand hover:underline"
+                          >
                             {item.letterNumber}
                           </Link>
                         ) : (
                           '—'
                         )}
                       </TD>
-                      <TD className="max-w-[220px]">
+                      <TD data-label="Jenis Surat" className="max-w-[220px]">
                         <span className="block truncate">{item.letterTypeLabel}</span>
                       </TD>
-                      <TD className="max-w-[180px]">
+                      <TD data-label="Pemohon" className="max-w-[180px]">
                         <span className="block truncate">{item.applicantName}</span>
                       </TD>
-                      <TD>
+                      <TD data-label="Status">
                         <StatusBadge status={item.status} />
                       </TD>
-                      <TD className="whitespace-nowrap tabular-nums">{formatBytes(item.size)}</TD>
-                      <TD className="whitespace-nowrap text-[12px] text-ink-muted">
+                      <TD data-label="Ukuran" className="whitespace-nowrap tabular-nums">
+                        {formatBytes(item.size)}
+                      </TD>
+                      <TD
+                        data-label="Tersimpan"
+                        className="whitespace-nowrap text-[12px] text-ink-muted"
+                      >
                         {item.createdAtDisplay}
                       </TD>
-                      <TD>
-                        <div className="flex justify-end">
+                      <TD data-label="Aksi">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button variant="ghost" size="sm" asChild>
+                            <Link to={'/admin/riwayat/' + item.letterId}>Detail</Link>
+                          </Button>
                           <Button
                             variant="secondary"
                             size="sm"

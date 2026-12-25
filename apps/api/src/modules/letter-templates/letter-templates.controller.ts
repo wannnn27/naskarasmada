@@ -13,25 +13,19 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiConsumes,
-  ApiCookieAuth,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { LetterTemplatesService } from './letter-templates.service';
 import {
   CreateLetterTemplateDto,
   LetterTemplateQueryDto,
+  TemplateDownloadQueryDto,
   UpdateLetterTemplateDto,
 } from './dto/letter-template.dto';
+import { contentDisposition } from '../../common/http/request';
 import { Roles } from '../../common/decorators/auth.decorators';
 import { CurrentUser } from '../../common/decorators/request.decorators';
 import { AuthUser } from '../../common/types/auth-user';
-
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 @ApiTags('Letter Templates')
 @ApiCookieAuth('esurat_session')
@@ -52,6 +46,12 @@ export class LetterTemplatesController {
     return this.service.syncBuiltins(user);
   }
 
+  @Roles('ADMIN')
+  @Get(':id/versions')
+  versions(@Param('id') id: string) {
+    return this.service.versions(id);
+  }
+
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.service.getById(id);
@@ -61,7 +61,7 @@ export class LetterTemplatesController {
   @Post()
   @ApiConsumes('multipart/form-data')
   @ApiBody({ type: CreateLetterTemplateDto })
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file'))
   create(
     @Body() dto: CreateLetterTemplateDto,
     @UploadedFile() file: Express.Multer.File,
@@ -73,7 +73,7 @@ export class LetterTemplatesController {
   @Roles('ADMIN')
   @Post(':id/versions')
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file'))
   addVersion(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,
@@ -110,15 +110,14 @@ export class LetterTemplateVersionsController {
   @Get(':versionId/download')
   async download(
     @Param('versionId') versionId: string,
-    @Query('kind') kind: string,
+    @Query() query: TemplateDownloadQueryDto,
     @CurrentUser() user: AuthUser,
     @Res({ passthrough: true }) response: Response,
   ): Promise<StreamableFile> {
-    const mode = kind === 'source' ? 'source' : 'compiled';
-    const file = await this.service.downloadVersion(versionId, mode, user);
+    const file = await this.service.downloadVersion(versionId, query.kind ?? 'compiled', user);
     response.set({
       'Content-Type': file.mimeType,
-      'Content-Disposition': `attachment; filename="${file.filename.replace(/"/g, '')}"`,
+      'Content-Disposition': contentDisposition(file.filename),
       'Cache-Control': 'private, no-store',
     });
     return new StreamableFile(file.buffer);

@@ -1,6 +1,7 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import cookieParser from 'cookie-parser';
+import { configureHttp } from '../src/config/configure-http';
 import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -9,7 +10,7 @@ import { StorageService } from '../src/storage/storage.service';
 import { AuthService } from '../src/modules/auth/auth.service';
 
 /**
- * Integration test terhadap PostgreSQL sungguhan (database pengembangan).
+ * Integration test terhadap PostgreSQL terisolasi khusus pengujian.
  * Data uji memakai akun dan surat bertanda `e2e-` yang dibersihkan kembali
  * pada `afterAll`. Jalankan dengan `npm run test:e2e -w @esurat/api`.
  */
@@ -21,7 +22,7 @@ describe('E-Surat API (e2e)', () => {
   const suffix = `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
   const adminUsername = `e2e_admin_${suffix}`;
   const operatorUsername = `e2e_operator_${suffix}`;
-  const password = 'RahasiaUji12345';
+  const password = randomBytes(18).toString('hex') + 'Q5';
   const createdUserIds: string[] = [];
   const createdLetterIds: string[] = [];
   const createdStorageKeys: string[] = [];
@@ -46,22 +47,18 @@ describe('E-Surat API (e2e)', () => {
       .set('x-csrf-token', csrf)
       .send({ username, password })
       .expect(200);
+    const cookies = response.headers['set-cookie'];
+    const session =
+      Array.isArray(cookies) && cookies.find((item) => item.startsWith('esurat_session='));
+    expect(session).toContain('HttpOnly');
+    expect(response.body.csrfToken).not.toBe(csrf);
     return response.body;
   }
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
-    app.setGlobalPrefix('api', { exclude: ['health'] });
-    app.use(cookieParser());
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-        transformOptions: { enableImplicitConversion: false },
-      }),
-    );
+    configureHttp(app);
     await app.init();
 
     prisma = app.get(PrismaService);
@@ -134,6 +131,27 @@ describe('E-Surat API (e2e)', () => {
     expect(response.body).toEqual(expect.objectContaining({ status: 'ok' }));
   });
 
+  it('memasang header keamanan dan menolak origin di luar daftar', async () => {
+    const server = app.getHttpServer();
+    const csrf = await request(server).get('/api/auth/csrf').expect(200);
+    expect(csrf.headers['cache-control']).toContain('no-store');
+    expect(csrf.headers['x-content-type-options']).toBe('nosniff');
+    expect(csrf.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    await request(server)
+      .get('/api/auth/csrf')
+      .set('Origin', 'https://invalid.example')
+      .expect(403);
+  });
+
+  it('tidak memantulkan isi JSON rusak atau string query', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/letters/preview?private_marker=1')
+      .type('json')
+      .send('private_marker')
+      .expect(400);
+    expect(res.text).not.toContain('private_marker');
+  });
+
   it('menyajikan jenis surat aktif tanpa membocorkan field internal ke publik', async () => {
     const response = await request(app.getHttpServer()).get('/api/letters/types').expect(200);
     const items = response.body.items as Array<{ key: string; fields: Array<{ name: string }> }>;
@@ -154,6 +172,51 @@ describe('E-Surat API (e2e)', () => {
   it('menolak POST publik tanpa token CSRF', async () => {
     const agent = request.agent(app.getHttpServer());
     await agent.post('/api/letters/preview').send(previewPayload()).expect(403);
+  });
+
+  it('menolak token CSRF yang tidak diterbitkan server', async () => {
+    const token = 'a'.repeat(96);
+    await request(app.getHttpServer())
+      .post('/api/letters/preview')
+      .set('Cookie', 'esurat_csrf=' + token)
+      .set('x-csrf-token', token)
+      .send(previewPayload())
+      .expect(403);
+  });
+
+  it('menolak field asing, nilai bertingkat, kode bawaan publik dan teks tidak aman', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const csrf = await csrfFor(agent);
+    const payload = previewPayload();
+    const send = (changes: object) =>
+      agent
+        .post('/api/letters/preview')
+        .set('x-csrf-token', csrf)
+        .send({ ...payload, ...changes });
+    await send({ fields: { ...payload.fields, lain: 'nilai' } }).expect(422);
+    await send({ fields: { ...payload.fields, tujuan: ['nilai'] } }).expect(400);
+    await send({ fields: { ...payload.fields, tujuan: '<b>contoh</b>' } }).expect(422);
+    await send({ kodeArsip: '000' }).expect(422);
+    await send({ personId: '1234' }).expect(422);
+  });
+
+  it('membatasi rute staf dan integrasi Neon tanpa autentikasi', async () => {
+    const server = app.getHttpServer();
+    for (const path of [
+      'users',
+      'employees',
+      'students',
+      'audit-logs',
+      'archives',
+      'neon/status',
+      'letter-templates',
+    ]) {
+      await request(server)
+        .get('/api/' + path)
+        .expect(401);
+    }
+    await request(server).post('/api/neon/ai/chat').send({}).expect(401);
+    await request(server).post('/api/neon/auth/verify').send({}).expect(401);
   });
 
   it('preview publik menyembunyikan kode arsip dan catatan internal', async () => {
@@ -197,6 +260,10 @@ describe('E-Surat API (e2e)', () => {
 
     generatedLetterId = first.headers['x-letter-id'] as string;
     generatedLetterNumber = first.headers['x-letter-number'] as string;
+    const saved = await prisma.letter.findUniqueOrThrow({ where: { id: generatedLetterId } });
+    expect(saved.payloadSnapshot).toMatchObject({
+      context: { penandatangan_id: '', nip_penandatangan: '', nip_kepsek: '' },
+    });
     createdLetterIds.push(generatedLetterId);
 
     const second = await agent
@@ -224,6 +291,23 @@ describe('E-Surat API (e2e)', () => {
       .expect(409);
   });
 
+  it('mengalokasikan nomor otomatis berbeda untuk penerbitan paralel', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const csrf = await csrfFor(agent);
+    const results = await Promise.all(
+      [1, 2, 3].map((index) =>
+        agent
+          .post('/api/letters/generate')
+          .set('x-csrf-token', csrf)
+          .send(publicPayload('e2e-' + suffix + '-auto-' + index)),
+      ),
+    );
+    for (const result of results)
+      if (result.status === 201) createdLetterIds.push(result.headers['x-letter-id']);
+    expect(results.map((result) => result.status)).toEqual([201, 201, 201]);
+    expect(new Set(results.map((result) => result.headers['x-letter-number'])).size).toBe(3);
+  });
+
   it('generate publik menolak kode arsip yang dikirim pengguna', async () => {
     const agent = request.agent(app.getHttpServer());
     const csrf = await csrfFor(agent);
@@ -236,18 +320,11 @@ describe('E-Surat API (e2e)', () => {
       });
   });
 
-  it('pencarian publik mengembalikan personel aktif tanpa data sensitif', async () => {
-    const response = await request(app.getHttpServer())
+  it('menolak pencarian personel tanpa sesi', async () => {
+    await request(app.getHttpServer())
       .get('/api/public/search')
-      .query({ q: 'GURU PENGUJIAN', kategori: 'guru' })
-      .expect(200);
-    const items = response.body.items as Array<Record<string, unknown>>;
-    expect(items.length).toBeGreaterThan(0);
-    const sample = items[0]!;
-    expect(sample).toHaveProperty('id', '190000000000000002');
-    expect(sample).toHaveProperty('name');
-    expect(sample).not.toHaveProperty('ttl');
-    expect(sample).not.toHaveProperty('golongan');
+      .query({ q: 'GURU', kategori: 'guru' })
+      .expect(401);
   });
 
   it('riwayat surat menolak akses tanpa sesi', async () => {
@@ -261,6 +338,25 @@ describe('E-Surat API (e2e)', () => {
       expect.objectContaining({ id: adminId, role: 'ADMIN', mustChangePassword: false }),
     );
     const csrf = session.csrfToken;
+    await admin
+      .patch('/api/archive-codes/000')
+      .set('x-csrf-token', csrf)
+      .send({ kode: '123.456' })
+      .expect(409);
+    const attempts = await Promise.all(
+      [1, 2].map((i) =>
+        admin
+          .post('/api/letters/generate')
+          .set('x-csrf-token', csrf)
+          .send({
+            ...publicPayload('e2e-' + suffix + '-manual-' + i),
+            nomorSuratCustom: 'TEST/' + suffix,
+          }),
+      ),
+    );
+    for (const result of attempts)
+      if (result.status === 201) createdLetterIds.push(result.headers['x-letter-id']);
+    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
 
     const me = await admin.get('/api/auth/me').expect(200);
     expect(me.body.username).toBe(adminUsername);
@@ -281,6 +377,20 @@ describe('E-Surat API (e2e)', () => {
     expect(detail.body.archiveCode).toBe('000');
     expect(detail.body.files.some((file: { format: string }) => file.format === 'DOCX')).toBe(true);
 
+    await admin.get('/api/letters/' + letterId + '/download?format=zip').expect(400);
+    await admin.get('/api/archives/' + letterId + '/zip').expect(400);
+    await admin.get('/api/letter-template-versions/abc/download?kind=invalid').expect(400);
+    await admin.get('/api/employees/by-nip/invalid').expect(400);
+    await admin.get('/api/employees?active=unknown').expect(400);
+    await admin.get('/api/employees?page=1e3').expect(400);
+    await admin.get('/api/employees?page=1&page=2').expect(400);
+    await admin.get('/api/students?active=false').expect(200);
+    await admin
+      .patch('/api/users/' + adminId)
+      .set('x-csrf-token', csrf)
+      .send({ active: null })
+      .expect(400);
+
     const docx = await admin.get(`/api/letters/${letterId}/download`).query({ format: 'docx' });
     expect(docx.status).toBe(200);
     expect(docx.headers['content-type']).toContain('wordprocessingml');
@@ -289,6 +399,8 @@ describe('E-Surat API (e2e)', () => {
     // PDF opsional: 200 bila LibreOffice tersedia, 503 dengan pesan jelas bila tidak.
     const pdf = await admin.get(`/api/letters/${letterId}/download`).query({ format: 'pdf' });
     expect([200, 503]).toContain(pdf.status);
+    if (process.env.REQUIRE_PDF === '1') expect(pdf.status).toBe(200);
+    if (pdf.status === 200) expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
     if (pdf.status === 503) {
       expect(JSON.stringify(pdf.body)).toMatch(/PDF|LibreOffice/i);
     }
@@ -307,11 +419,62 @@ describe('E-Surat API (e2e)', () => {
     const after = await admin.get(`/api/letters/history/${letterId}`).expect(200);
     expect(after.body.status).toBe('CANCELLED');
 
+    await prisma.letter.createMany({
+      data: Array.from({ length: 5001 }, (_, i) => ({
+        requestId: 'e2e-' + suffix + '-csv-' + i,
+        letterNumber: 'CSV/' + i,
+        letterTypeKey: 'uji_csv',
+        letterTypeLabel: 'Uji CSV',
+        category: 'UMUM' as const,
+        archiveCode: '000',
+        letterDate: new Date(),
+        applicantName: 'Uji CSV',
+        payload: {},
+        payloadSnapshot: {},
+        payloadHash: 'test',
+        actorName: adminUsername,
+        actorRole: 'ADMIN',
+        status: 'RENDERING' as const,
+        updatedAt: new Date(Date.now() - 660000),
+      })),
+    });
+    const recovered = await admin
+      .get('/api/letters/history')
+      .query({ operator: adminUsername, jenis: 'uji_csv', status: 'FAILED' })
+      .expect(200);
+    expect(recovered.body.total).toBe(5001);
     const csv = await admin
       .get('/api/letters/history/export')
-      .query({ perPage: 5 })
+      .query({ perPage: 5, operator: adminUsername, jenis: 'uji_csv' })
       .expect(200);
+    expect(new Set(csv.text.split('\r\n')).size).toBe(5002);
     expect(csv.headers['content-type']).toContain('text/csv');
+  });
+
+  it('memeriksa algoritma, peran aktual, masa berlaku dan versi sesi Bearer', async () => {
+    const jwt = app.get(JwtService);
+    const server = app.getHttpServer();
+    const claims = { sub: operatorId, username: operatorUsername, role: 'ADMIN', tv: 0 };
+    const token = await jwt.signAsync(claims);
+    await request(server)
+      .get('/api/users')
+      .set('Authorization', 'Bearer ' + token)
+      .expect(403);
+    await request(server)
+      .post('/api/letters/preview')
+      .set('Authorization', 'Bearer ' + token)
+      .send(previewPayload())
+      .expect(200);
+    for (const invalid of [
+      await jwt.signAsync(claims, { algorithm: 'HS384' }),
+      await jwt.signAsync(claims, { expiresIn: -1 }),
+      await jwt.signAsync({ ...claims, tv: 1 }),
+    ]) {
+      await request(server)
+        .get('/api/auth/me')
+        .set('Authorization', 'Bearer ' + invalid)
+        .expect(401);
+    }
   });
 
   it('operator tidak dapat mengakses pengguna, log audit, arsip, atau membatalkan surat', async () => {
@@ -320,6 +483,7 @@ describe('E-Surat API (e2e)', () => {
     expect(session.user.role).toBe('OPERATOR');
 
     await operator.get('/api/users').expect(403);
+    await operator.get('/api/neon/status').expect(403);
     await operator.get('/api/audit-logs').expect(403);
     await operator.get('/api/archives').expect(403);
 
@@ -348,7 +512,12 @@ describe('E-Surat API (e2e)', () => {
     const invalid = await agent
       .post('/api/letters/preview')
       .set('x-csrf-token', csrf)
-      .send({ templateKey: 'surat_pengantar_umum', tanggalSurat: '03-02-2026', fields: {}, extra: 1 })
+      .send({
+        templateKey: 'surat_pengantar_umum',
+        tanggalSurat: '03-02-2026',
+        fields: {},
+        extra: 1,
+      })
       .expect(400);
     expect(invalid.body.message).toBeDefined();
   });
@@ -357,5 +526,139 @@ describe('E-Surat API (e2e)', () => {
     // Swagger hanya dipasang di main.ts; di sini dipastikan route tidak bocor tanpa prefix.
     await request(app.getHttpServer()).get('/letters/types').expect(404);
     await request(app.getHttpServer()).get('/api/auth/me').expect(401);
+  });
+  it('membatasi sesi wajib ganti password dan mencabut semua token saat logout', async () => {
+    const first = request.agent(app.getHttpServer());
+    const second = request.agent(app.getHttpServer());
+    await login(first, operatorUsername);
+    const session = await login(second, operatorUsername);
+    await prisma.user.update({ where: { id: operatorId }, data: { mustChangePassword: true } });
+    await first.get('/api/auth/me').expect(200);
+    await first.get('/api/letters/history').expect(403);
+    await first.get('/api/letters/types').expect(403);
+    await second.post('/api/auth/logout').set('x-csrf-token', session.csrfToken).expect(200);
+    await first.get('/api/auth/me').expect(401);
+  });
+  it('mengelola akun dan memvalidasi perubahan password, akses dan template', async () => {
+    const admin = request.agent(app.getHttpServer());
+    const { csrfToken } = await login(admin, adminUsername);
+    const username = 'e2e_new_' + suffix;
+    const create = await admin
+      .post('/api/users')
+      .set('x-csrf-token', csrfToken)
+      .send({ username, password, role: 'OPERATOR' })
+      .expect(201);
+    const id: string = create.body.id;
+    createdUserIds.push(id);
+    const staff = request.agent(app.getHttpServer());
+    const tempSession = await login(staff, username);
+    await staff.get('/api/public/search').query({ q: 'GURU', kategori: 'guru' }).expect(403);
+    await staff
+      .post('/api/auth/change-password')
+      .set('x-csrf-token', tempSession.csrfToken)
+      .send({ currentPassword: password, newPassword: password + 'Z' })
+      .expect(200);
+    await staff.get('/api/auth/me').expect(401);
+    await admin
+      .patch('/api/users/' + id)
+      .set('x-csrf-token', csrfToken)
+      .send({ role: 'ADMIN' })
+      .expect(200);
+    const reset = await admin
+      .post('/api/users/' + id + '/reset-password')
+      .set('x-csrf-token', csrfToken)
+      .send({})
+      .expect(200);
+    expect(reset.body.user.mustChangePassword).toBe(true);
+    await admin
+      .delete('/api/users/' + id)
+      .set('x-csrf-token', csrfToken)
+      .expect(200);
+    expect(await prisma.user.findUnique({ where: { id }, select: { active: true } })).toEqual({
+      active: false,
+    });
+    await admin
+      .get('/api/audit-logs')
+      .query({ start: '2026-02-02', end: '2026-02-01' })
+      .expect(400);
+    const templates = await admin.get('/api/letter-templates').expect(200);
+    const templateId: string = templates.body.items[0].id;
+    await admin
+      .post('/api/letter-templates/' + templateId + '/versions')
+      .set('x-csrf-token', csrfToken)
+      .attach('file', Buffer.from('invalid'), 'rusak.txt')
+      .expect(400);
+    await admin
+      .post('/api/letter-templates/' + templateId + '/versions')
+      .set('x-csrf-token', csrfToken)
+      .attach('file', Buffer.alloc(templates.body.maxTemplateBytes + 1), 'besar.docx')
+      .expect(413);
+    const source = await prisma.letterTemplate.findUniqueOrThrow({
+      where: { key: 'surat_pengantar_umum' },
+      include: { currentVersion: true },
+    });
+    const sample = await storage.get(source.currentVersion!.originalStorageKey);
+    const scratch = await prisma.letterTemplate.create({
+      data: {
+        key: 'e2e_' + suffix,
+        label: 'Uji versi',
+        description: 'Uji paralel',
+        category: source.category,
+        signer: source.signer,
+        personMode: source.personMode,
+        defaultCode: source.defaultCode,
+      },
+    });
+    try {
+      const uploads = await Promise.all(
+        [1, 2].map((i) =>
+          admin
+            .post('/api/letter-templates/' + scratch.id + '/versions')
+            .set('x-csrf-token', csrfToken)
+            .attach('file', sample, 'uji-' + i + '.docx'),
+        ),
+      );
+      expect(uploads.map((r) => r.status)).toEqual([201, 201]);
+      const versions = await prisma.letterTemplateVersion.findMany({
+        where: { templateId: scratch.id },
+        orderBy: { version: 'asc' },
+      });
+      expect(versions.map((v) => [v.version, v.status])).toEqual([
+        [1, 'ARCHIVED'],
+        [2, 'ACTIVE'],
+      ]);
+      for (const v of versions)
+        expect((await storage.get(v.originalStorageKey)).equals(sample)).toBe(true);
+    } finally {
+      const versions = await prisma.letterTemplateVersion.findMany({
+        where: { templateId: scratch.id },
+      });
+      for (const v of versions) createdStorageKeys.push(v.originalStorageKey, v.compiledStorageKey);
+      await prisma.letterTemplate.delete({ where: { id: scratch.id } });
+    }
+    const search = await admin
+      .get('/api/public/search')
+      .query({ q: 'GURU PENGUJIAN', kategori: 'guru' })
+      .expect(200);
+    expect(search.body.items.length).toBeGreaterThan(0);
+    expect(Object.keys(search.body.items[0]).sort()).toEqual([
+      'detail',
+      'id',
+      'identifier',
+      'name',
+    ]);
+  });
+
+  it('membatasi percobaan login berulang', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const csrf = await csrfFor(agent);
+    let status = 0;
+    for (let i = 0; i < 7 && status !== 429; i++) {
+      status = (await agent.post('/api/auth/login').set('x-csrf-token', csrf).send({})).status;
+    }
+    expect(status).toBe(429);
+  });
+  it('readiness tidak mengungkap infrastruktur', async () => {
+    await request(app.getHttpServer()).get('/health/ready').expect(200, { status: 'ok' });
   });
 });

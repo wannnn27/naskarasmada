@@ -7,8 +7,9 @@ import {
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
-import { Public, Roles } from '../../common/decorators/auth.decorators';
+import { Public, Roles, SkipCsrf } from '../../common/decorators/auth.decorators';
 import { NeonAiChatDto, NeonRealtimeQueryDto } from './dto/neon.dto';
 import { NeonService } from './neon.service';
 
@@ -26,6 +27,8 @@ export class NeonController {
   }
 
   @Public()
+  @SkipCsrf() // Token Neon diverifikasi terpisah tanpa cookie sesi lokal.
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('auth/verify')
   @HttpCode(200)
   verifyAuthToken(@Headers('authorization') authorization?: string) {
@@ -33,13 +36,15 @@ export class NeonController {
       throw new UnauthorizedException('Bearer token Neon Auth diperlukan');
     }
     const token = authorization.slice(7).trim();
-    if (!token) throw new UnauthorizedException('Bearer token Neon Auth diperlukan');
+    if (!token || token.length > 8192)
+      throw new UnauthorizedException('Bearer token Neon Auth diperlukan');
     return this.neon.verifyAuthToken(token);
   }
 
   @ApiCookieAuth('esurat_session')
   @ApiBearerAuth()
   @Roles('ADMIN', 'OPERATOR')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('ai/chat')
   @HttpCode(200)
   chat(@Body() dto: NeonAiChatDto) {

@@ -1,3 +1,5 @@
+import type { Request } from 'express';
+
 export interface AuthUser {
   id: string;
   username: string;
