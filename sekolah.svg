@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 540 160" fill="none" stroke="#cce8ff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <g id="window" fill="#15478f">
+      <path d="M0 0h28v24H0zM14 0v24M0 7h28"/>
+      <path stroke="#95cfff" d="M4 18l5-5m9 5 5-5"/>
+    </g>
+    <g id="wing">
+      <path fill="#2361ac" d="M79 106h133v51H79z"/>
+      <path fill="#164c9c" d="M68 106l33-29h112v29z"/>
+      <path d="M80 100h130M88 93h122M98 86h112M75 111h132M77 149h126M77 153h126"/>
+      <use xlink:href="#window" x="95" y="118"/>
+      <use xlink:href="#window" x="137" y="118"/>
+      <use xlink:href="#window" x="179" y="118"/>
+      <path d="M87 111v38m42-38v38m43-38v38"/>
+    </g>
+    <g id="tree">
+      <path fill="#1958a5" d="M-6 0Q-32-3-17-25Q-23-44-9-48Q0-72 10-48Q24-43 17-24Q31 0 6 0Z"/>
+      <path d="M0 23v-63m0 25-10-11M0-7l10-12"/>
+    </g>
+  </defs>
+  <circle cx="371" cy="61" r="34" fill="#ffca58" stroke="none"/>
+  <path opacity=".55" d="M11 115L92 54l23 14 37-18 73 60M328 110l91-56 32 17 23-12 61 40M66 42h36m-24-6h41m271 4h46M141 25q6-4 12 3 4-8 12-6m14 12q6-4 10 2 6-6 11-3"/>
+  <use xlink:href="#wing"/>
+  <use xlink:href="#wing" transform="translate(540) scale(-1 1)"/>
+  <path fill="#16498e" d="M200 91h140v66H200z"/>
+  <path fill="#235eb0" d="M178 93q45-13 54-34l20-30h36l20 30q9 21 54 34Z"/>
+  <path d="M225 67h90M235 58h70M245 49h50M249 40h42M186 98h168M236 66l-33 27m101-27 33 27M270 67v26"/>
+  <path stroke="#ffce6b" stroke-width="4" d="M248 28h44M183 93h174"/>
+  <path fill="#bfe3ff" d="M199 99h7v55h-7zm27 0h7v55h-7zm81 0h7v55h-7zm27 0h7v55h-7z"/>
+  <path d="M235 117h70m-61 36v-29h52v29m-26-29v29m-14-29v29m28-29v29M193 158h154m-150-4h146"/>
+  <text x="270" y="112" stroke="none" fill="white" font-family="sans-serif" font-size="10" font-weight="bold" text-anchor="middle">SMAN 2</text>
+  <use xlink:href="#tree" x="63" y="134"/>
+  <use xlink:href="#tree" x="465" y="135"/>
+  <use xlink:href="#tree" transform="translate(498 142) scale(.67)"/>
+  <path d="M119 155V18" stroke-width="2.4"/>
+  <path d="M120 20q20-8 42 0v21q-22-8-42 0z" fill="white" stroke="none"/>
+  <path d="M120 20q20-8 42 0v11q-22-8-42 0z" fill="#f64c4c" stroke="none"/>
+  <path d="M23 158h493M108 158v-6h22v6" />
+</svg>
