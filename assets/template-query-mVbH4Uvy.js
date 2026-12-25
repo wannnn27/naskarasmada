@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/demo-data-DXs4Ax-t.js","assets/index-BEu850Zu.js","assets/index-C7Rfpfs8.css"])))=>i.map(i=>d[i]);
-import{_ as a}from"./index-BEu850Zu.js";const r={queryKey:["letter-templates","admin"],queryFn:async()=>({items:(await a(async()=>{const{catalog:t}=await import("./demo-data-DXs4Ax-t.js");return{catalog:t}},__vite__mapDeps([0,1,2]))).catalog,maxTemplateBytes:0})};export{r as a};
