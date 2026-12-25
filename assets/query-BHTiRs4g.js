@@ -1,0 +1,1 @@
+import{r as s}from"./index-BSZKcws8.js";function c(t){const n=new URLSearchParams;for(const[r,e]of Object.entries(t))e==null||e===""||n.set(r,String(e));const o=n.toString();return o?`?${o}`:""}function i(t,n=350){const[o,r]=s.useState(t);return s.useEffect(()=>{const e=window.setTimeout(()=>r(t),n);return()=>window.clearTimeout(e)},[t,n]),o}export{c as t,i as u};
