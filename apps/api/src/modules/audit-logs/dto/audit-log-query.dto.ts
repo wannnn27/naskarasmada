@@ -1,4 +1,3 @@
-import { Type } from 'class-transformer';
 import { IsDateString, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 
@@ -19,15 +18,16 @@ export class AuditLogQueryDto extends PaginationQueryDto {
   entityType?: string;
 
   @IsOptional()
-  @IsDateString()
+  @MaxLength(35)
+  @IsDateString({ strict: true })
   start?: string;
 
   @IsOptional()
-  @IsDateString()
+  @MaxLength(35)
+  @IsDateString({ strict: true })
   end?: string;
 
   @IsOptional()
-  @Type(() => String)
   @IsIn(['asc', 'desc'])
   order: 'asc' | 'desc' = 'desc';
 }

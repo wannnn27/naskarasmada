@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
+import { useSession } from '@/providers/session';
+
 const STEP_ITEMS = [
   {
     icon: <FileSignature className="h-4 w-4" />,
@@ -39,6 +41,45 @@ const STEP_ITEMS = [
 ];
 
 export function GuidePage() {
+  const { isStaff, isAdmin } = useSession();
+  if (!isStaff)
+    return (
+      <div>
+        <PageHeader
+          eyebrow="Layanan umum"
+          title="Panduan Penggunaan"
+          description="Untuk surat yang memerlukan data siswa, guru, atau pegawai, hubungi Tata Usaha SMAN 2 Wonosari."
+          actions={
+            <Button asChild>
+              <Link to="/">Buka layanan surat</Link>
+            </Button>
+          }
+        />
+        <Card>
+          <CardHeader>
+            <CardTitle>Cara membuat surat umum</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ol className="list-decimal space-y-4 pl-5 text-sm leading-relaxed text-ink-secondary marker:font-bold marker:text-brand">
+              <li>
+                Buka kategori Umum / Eksternal dan pilih jenis surat. Jika layanan ditutup atau
+                jenis surat tidak tersedia, hubungi Tata Usaha.
+              </li>
+              <li>Isi kolom wajib sesuai keperluan. Hindari memasukkan data pribadi orang lain.</li>
+              <li>
+                Periksa tujuan, tanggal, dan isi surat di ringkasan. Perbaiki kesalahan sebelum
+                mengunduh.
+              </li>
+              <li>
+                Unduh Word atau PDF jika tersedia. Catat nomor surat yang muncul. Jika unduhan gagal
+                setelah nomor terbit, sampaikan nomor itu kepada Tata Usaha agar surat bisa
+                ditelusuri.
+              </li>
+            </ol>
+          </CardContent>
+        </Card>
+      </div>
+    );
   return (
     <div>
       <PageHeader
@@ -47,7 +88,7 @@ export function GuidePage() {
         description="Alur ringkas pembuatan surat, aturan penomoran, pengelolaan template, dan keamanan data untuk pengguna serta staf Tata Usaha."
         actions={
           <Button asChild>
-            <Link to="/">Buat Surat Sekarang</Link>
+            {isAdmin ? <Link to="/admin/template">Kelola Template</Link> : <Link to="/">Buat Surat Sekarang</Link>}
           </Button>
         }
       />
@@ -55,17 +96,25 @@ export function GuidePage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Alur Pembuatan Surat</CardTitle>
+            <CardTitle>{isAdmin ? 'Pengelolaan Template' : 'Alur Pembuatan Surat'}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {STEP_ITEMS.map((item) => (
+            {isAdmin ? (
+              <ol className="list-decimal space-y-3 pl-5 text-sm text-ink-secondary marker:text-brand">
+                <li>Untuk jenis surat baru, pilih Tambah Template pada dashboard dan unggah dokumen DOCX.</li>
+                <li>Untuk perubahan format, pilih template yang sudah ada lalu pilih Unggah Versi Baru.</li>
+                <li>Periksa riwayat versi dan status aktif di halaman Template Surat.</li>
+              </ol>
+            ) : STEP_ITEMS.map((item) => (
               <div key={item.title} className="flex gap-3">
                 <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
                   {item.icon}
                 </span>
                 <div>
                   <p className="text-[13.5px] font-bold text-ink">{item.title}</p>
-                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-secondary">{item.body}</p>
+                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-secondary">
+                    {item.body}
+                  </p>
                 </div>
               </div>
             ))}
@@ -80,20 +129,23 @@ export function GuidePage() {
             </CardHeader>
             <CardContent className="space-y-2.5 text-[13px] text-ink-secondary">
               <p>
-                Format nomor: <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-ink">{'{kode}/{urut:3}/{suffix}/{tahun}'}</code>.
-                Tahun diambil dari tanggal surat, urutan dihitung per kode klasifikasi dan tahun.
+                Format nomor:{' '}
+                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-ink">
+                  {'{kode}/{urut:3}/{suffix}/{tahun}'}
+                </code>
+                . Tahun diambil dari tanggal surat, urutan dihitung per kode klasifikasi dan tahun.
               </p>
               <p>
-                Nomor dialokasikan otomatis saat dokumen dibuat. Nomor milik surat yang dibatalkan tidak pernah
-                dipakai ulang.
+                Nomor dialokasikan otomatis saat dokumen dibuat. Nomor milik surat yang dibatalkan
+                tidak pernah dipakai ulang.
               </p>
               <p>
-                Admin dapat mengisi nomor surat manual. Nomor manual wajib unik dan tidak boleh sama dengan nomor
-                yang sudah terpakai.
+                Admin dapat mengisi nomor surat manual. Nomor manual wajib unik dan tidak boleh sama
+                dengan nomor yang sudah terpakai.
               </p>
               <p className="rounded-lg border border-brand-border bg-brand-soft px-3 py-2 text-brand">
-                Pengguna publik tidak melihat kode klasifikasi internal. Kode arsip ditentukan sistem dari
-                template.
+                Pengguna publik tidak melihat kode klasifikasi internal. Kode arsip ditentukan
+                sistem dari template.
               </p>
             </CardContent>
           </Card>
@@ -107,26 +159,29 @@ export function GuidePage() {
               <div className="flex items-start gap-2">
                 <Badge variant="brand">ADMIN</Badge>
                 <p className="flex-1">
-                  Mengelola pengguna, template, data master, arsip, pembatalan surat, nomor manual, dan melihat
-                  log audit.
+                  Mengelola pengguna, template, data master, arsip, pembatalan surat, nomor manual,
+                  dan melihat log audit.
                 </p>
               </div>
               <div className="flex items-start gap-2">
                 <Badge variant="neutral">OPERATOR</Badge>
                 <p className="flex-1">
-                  Membuat surat, mengelola riwayat, mengunduh arsip, dan melihat data master dalam mode baca.
+                  Membuat surat, mengelola riwayat, mengunduh arsip, dan melihat data master dalam
+                  mode baca.
                 </p>
               </div>
               <div className="flex items-start gap-2">
                 <Badge variant="success">PUBLIK</Badge>
                 <p className="flex-1">
-                  Membuat surat tanpa akun. Riwayat, arsip, dan data master hanya dapat diakses staf yang login.
+                  Bila layanan publik aktif, surat umum dapat dibuat tanpa akun. Pencarian siswa dan
+                  pegawai memerlukan akun staf. Riwayat, arsip, dan data master hanya dapat diakses
+                  staf yang login.
                 </p>
               </div>
               <p className="flex gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[12px] text-ink-muted">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Password disimpan dengan Argon2id. Sesi memakai cookie httpOnly dan dilindungi CSRF. Password
-                sementara wajib diganti pada login pertama.
+                Password disimpan dengan Argon2id. Sesi memakai cookie httpOnly dan dilindungi CSRF.
+                Password sementara wajib diganti pada login pertama.
               </p>
             </CardContent>
           </Card>
@@ -141,18 +196,26 @@ export function GuidePage() {
           </CardHeader>
           <CardContent className="space-y-2.5 text-[13px] text-ink-secondary">
             <p>
-              Template DOCX memakai placeholder Docxtemplater. Field wajib: <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">nomor_surat</code>,{' '}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">tanggal_surat</code>, serta{' '}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">nama</code> atau loop{' '}
+              Template DOCX memakai placeholder Docxtemplater. Field wajib:{' '}
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">
+                nomor_surat
+              </code>
+              ,{' '}
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">
+                tanggal_surat
+              </code>
+              , serta{' '}
+              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">nama</code>{' '}
+              atau loop{' '}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11.5px]">people</code>.
             </p>
             <p>
-              Setiap unggahan template menjadi versi baru. Surat yang sudah dibuat menyimpan versi template yang
-              dipakai sehingga unggahan baru tidak mengubah dokumen historis.
+              Setiap unggahan template menjadi versi baru. Surat yang sudah dibuat menyimpan versi
+              template yang dipakai sehingga unggahan baru tidak mengubah dokumen historis.
             </p>
             <p>
-              PDF dibuat melalui LibreOffice headless di server. Jika tidak tersedia, unduhan PDF menampilkan
-              pesan yang jelas dan pengguna dapat memakai file Word.
+              PDF dibuat melalui LibreOffice headless di server. Jika tidak tersedia, unduhan PDF
+              menampilkan pesan yang jelas dan pengguna dapat memakai file Word.
             </p>
           </CardContent>
         </Card>
@@ -164,18 +227,20 @@ export function GuidePage() {
           </CardHeader>
           <CardContent className="space-y-2.5 text-[13px] text-ink-secondary">
             <p>
-              Berkas final disimpan di penyimpanan privat di luar direktori publik dengan nama acak. Unduhan
-              hanya dapat dilakukan staf yang berwenang dan setiap berkas diverifikasi checksum SHA-256-nya.
+              Berkas final disimpan di penyimpanan privat di luar direktori publik dengan nama acak.
+              Unduhan hanya dapat dilakukan staf yang berwenang dan setiap berkas diverifikasi
+              checksum SHA-256-nya.
             </p>
             <p>
-              Aktivitas penting seperti login, perubahan data, pembuatan surat, pembatalan, dan unduhan arsip
-              dicatat pada log audit tanpa menyimpan password, token, atau nomor identitas lengkap.
+              Aktivitas penting seperti login, perubahan data, pembuatan surat, pembatalan, dan
+              unduhan arsip dicatat pada log audit tanpa menyimpan password, token, atau nomor
+              identitas lengkap.
             </p>
             <div className="flex items-start gap-2">
               <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-brand" />
               <p>
-                Staf dapat membuka kembali dokumen kapan saja melalui menu <strong>Riwayat Surat</strong> atau{' '}
-                <strong>Arsip Surat</strong>.
+                Staf dapat membuka kembali dokumen kapan saja melalui menu{' '}
+                <strong>Riwayat Surat</strong> atau <strong>Arsip Surat</strong>.
               </p>
             </div>
           </CardContent>

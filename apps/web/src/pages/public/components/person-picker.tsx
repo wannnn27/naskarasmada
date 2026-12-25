@@ -43,7 +43,8 @@ export function PersonPicker({
     staleTime: 30_000,
   });
 
-  const results = (search.data?.items ?? []).filter(
+  const pending = query.trim() !== debounced;
+  const results = (pending ? [] : (search.data?.items ?? [])).filter(
     (person) => !selected.some((item) => item.identifier === person.identifier),
   );
 
@@ -120,13 +121,17 @@ export function PersonPicker({
           />
         </div>
         <p className="mt-1.5 text-xs text-ink-muted" role="status" aria-live="polite">
-          {debounced.length < 2
-            ? 'Ketik minimal 2 karakter, lalu pilih data resmi dari master sekolah.'
-            : search.isFetching
-              ? 'Mencari data personel...'
-              : results.length === 0
-                ? 'Tidak ada personel aktif yang cocok.'
-                : `${results.length} hasil ditemukan. Klik untuk memilih.`}
+          {pending
+            ? 'Menunggu kata kunci…'
+            : search.isError
+              ? 'Pencarian tidak tersedia.'
+              : debounced.length < 2
+                ? 'Ketik minimal 2 karakter, lalu pilih data resmi dari master sekolah.'
+                : search.isFetching
+                  ? 'Mencari data personel...'
+                  : results.length === 0
+                    ? 'Tidak ada personel aktif yang cocok.'
+                    : `${results.length} hasil ditemukan. Klik untuk memilih.`}
         </p>
       </div>
 
@@ -137,8 +142,14 @@ export function PersonPicker({
       ) : null}
 
       {search.isError ? (
-        <p className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
-          Pencarian gagal dimuat. Periksa koneksi lalu coba lagi.
+        <p
+          role="alert"
+          className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+        >
+          Pencarian gagal dimuat.{' '}
+          <button type="button" className="underline" onClick={() => void search.refetch()}>
+            Coba lagi
+          </button>
         </p>
       ) : null}
 
@@ -172,8 +183,9 @@ export function PersonPicker({
 
       {mode === 'MULTIPLE' ? (
         <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
-          Template ini mendukung banyak personel{maxPeople ? ` (maksimal ${maxPeople})` : ' tanpa batas jumlah'}.
-          Pastikan urutan penerima sesuai kebutuhan surat.
+          Template ini mendukung banyak personel
+          {maxPeople ? ` (maksimal ${maxPeople})` : ' tanpa batas jumlah'}. Pastikan urutan penerima
+          sesuai kebutuhan surat.
         </p>
       ) : (
         <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">

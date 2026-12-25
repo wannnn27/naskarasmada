@@ -22,10 +22,11 @@ Buat `apps/api/.env` (jangan commit). Variabel penting:
 NODE_ENV=production
 PORT=3000
 DATABASE_URL=postgresql://esurat:PASSWORD_KUAT@127.0.0.1:5432/esurat?schema=public
+DATABASE_URL_UNPOOLED=postgresql://esurat:PASSWORD_KUAT@127.0.0.1:5432/esurat?schema=public
 
 # Wajib acak dan panjang (>= 32 karakter). Contoh pembuatan:
 # node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-JWT_SECRET=GANTI_DENGAN_SECRET_ACAK_PANJANG
+JWT_SECRET=
 SESSION_TTL_HOURS=8
 
 # Wajib untuk HTTPS produksi:
@@ -46,7 +47,8 @@ SCHOOL_NAME=SMA Negeri 2 Wonosari
 SCHOOL_ADDRESS=Wonosari, Gunungkidul, D.I. Yogyakarta
 HEADMASTER_NIP=
 
-PUBLIC_LETTERS_ENABLED=1
+HOST=127.0.0.1
+PUBLIC_LETTERS_ENABLED=0
 TRUST_PROXY=1
 LIBREOFFICE_PATH=
 SWAGGER_ENABLED=0
@@ -130,7 +132,31 @@ npm run verify:neon
 # (paid_plan_required); exit 1 = ada kegagalan lain.
 ```
 
-## 3. Build dan migrasi database
+## 3. Rilis produksi
+
+Di mesin build, jalankan `npm ci` dan `npm run release`. Kirim hanya
+`release/sipena.tar.gz` dan `release/sipena.tar.gz.sha256` ke server melalui
+saluran tepercaya. Gunakan direktori rilis baru untuk setiap versi.
+
+```bash
+sha256sum -c sipena.tar.gz.sha256
+mkdir sipena-baru && tar -xzf sipena.tar.gz -C sipena-baru
+cd sipena-baru
+npm ci --omit=dev
+npm run prisma:generate
+```
+
+Sediakan konfigurasi produksi secara terpisah sesuai bagian 2. Cadangkan
+database dan direktori penyimpanan sebelum menjalankan `npm run prisma:deploy`
+dengan akun migrasi. Jalankan `npm start` dengan akun aplikasi lewat pengelola
+proses. Pastikan `/health` dan `/health/ready` mengembalikan HTTP 200 sebelum
+mengalihkan trafik. Hanya `apps/web/dist` yang boleh menjadi root web publik.
+
+Arsip tidak memuat .env, data master, arsip surat, skrip seed, atau akun awal.
+Untuk instalasi pertama, siapkan akun dan data dari lingkungan administrasi
+terpisah sesuai [panduan data](DATA_PROVISIONING.md).
+
+### Alternatif build dari repositori lengkap
 
 ```bash
 npm ci
@@ -148,7 +174,7 @@ Jalankan API:
 
 ```bash
 npm run start
-# atau: node apps/api/dist/main.js (dengan cwd apps/api agar .env terbaca)
+# atau: cd apps/api && node dist/main.js
 ```
 
 Proses API memerlukan akses tulis ke `STORAGE_ROOT`. Aplikasi melakukan validasi
@@ -217,16 +243,21 @@ server {
 ```
 
 Jangan mengekspos `STORAGE_ROOT`, `apps/api/.env`, atau direktori database ke web.
-Swagger (`/api/docs`) nonaktif secara default di produksi melalui `SWAGGER_ENABLED=0`.
+Swagger (`/api/docs`) selalu nonaktif di produksi. Tetapkan `SWAGGER_ENABLED=0`.
+
+### Migrasi konfigurasi
+
+Isi JWT_SECRET dari pengelola rahasia dengan nilai acak minimal 32 karakter. Rotasi mengakhiri sesi yang ada. Saat membuat akun pertama, sediakan SEED_ADMIN_PASSWORD dan SEED_OPERATOR_PASSWORD berbeda, minimal 12 karakter dengan huruf dan angka. Hapus dari lingkungan setelah seed. Akun yang sudah ada dilewati. Periksa override lama untuk Swagger dan layanan publik. Layanan umum aktif jika PUBLIC_LETTERS_ENABLED=1.
+
+Host bawaan hanya loopback. Untuk kontainer, ikat HOST ke antarmuka privat yang dapat dijangkau proxy. Jangan publikasikan port API langsung. Gunakan origin eksplisit, sesuaikan TRUST_PROXY dengan jumlah hop, dan pasang CSP di server statis React juga. Gunakan pembatasan laju bersama di proxy saat ada beberapa proses.
 
 ## 5. LibreOffice (opsional)
 
-PDF hanya dibuat bila LibreOffice tersedia. Pasang LibreOffice dan isi
-`LIBREOFFICE_PATH` dengan path executable `soffice` (mis.
-`/usr/bin/libreoffice` atau `C:\Program Files\LibreOffice\program\soffice.exe`).
-Bila tidak tersedia atau konversi gagal, API mengembalikan HTTP 503 dengan pesan
-yang dapat ditindaklanjuti dan DOCX tetap dapat diunduh. Konversi berjalan headless
-dengan batas waktu dan direktori kerja sementara yang dibersihkan setelah selesai.
+Pasang `libreoffice-writer` dan font sekolah di Debian/Ubuntu, atau LibreOffice di Windows. Isi `LIBREOFFICE_PATH` dengan jalur executable, misalnya `/usr/bin/soffice` atau `C:/Program Files/LibreOffice/program/soffice.com`. Jalankan `soffice --version` sebagai akun layanan. Pastikan direktori sementara dapat ditulis. Setiap proses API memproses satu konversi pada satu waktu dengan profil terpisah dan batas 90 detik. Permintaan bersamaan dengan isi DOCX identik berbagi hasil konversi. Sesuaikan waktu tunggu proxy dan ukur kapasitas mesin staging.
+
+Uji DOCX dan PDF di staging. Periksa ukuran kertas, font, kop dan tanda tangan. Jika konversi gagal atau penuh, API mengembalikan 503. Ambil DOCX dari riwayat dan coba lagi PDF pada nomor yang sama. Jangan terbitkan surat pengganti hanya karena konversi gagal.
+
+Seed rutin melewati versi aktif hasil unggahan khusus. Sebelum memakai tombol sinkronisasi bawaan, bandingkan dan cadangkan versi aktif karena tindakan admin tersebut dapat memilih versi bawaan sebagai versi baru.
 
 ## 6. Backup
 
@@ -285,7 +316,7 @@ Catatan penting:
 
 - **Rotasi log/audit:** `AUDIT_RETENTION_DAYS` (default 730) menjadi acuan retensi.
   Pembersihan log audit dilakukan terkendali oleh admin, bukan otomatis menghapus.
-- **Kesehatan:** `GET /health` untuk health check load balancer/proses monitor.
+- **Kesehatan:** Gunakan GET /health untuk proses dan GET /health/ready untuk routing. Readiness menguji PostgreSQL dan akses storage, lalu mengembalikan 503 saat gagal. PDF opsional diuji terpisah. Pantau 503, lonjakan 429, latensi dan jumlah surat gagal. Cocokkan X-Request-Id dengan requestId di log tanpa mencatat isi surat.
 - **Rate limit:** login dan endpoint publik dibatasi di aplikasi. Bila di belakang
   proxy, pastikan `TRUST_PROXY` benar agar pembatasan per IP klien bekerja.
 - **Template surat:** unggah versi baru melalui menu Template Surat (ADMIN). Surat
@@ -308,13 +339,14 @@ Catatan penting:
 
 ## 9. Dokumentasi API (Swagger)
 
-Saat `SWAGGER_ENABLED=1`, dokumen OpenAPI tersedia di `/api/docs`. Autentikasi cookie
+Di luar produksi, saat `SWAGGER_ENABLED=1`, dokumen OpenAPI tersedia di `/api/docs`. Autentikasi cookie
 (`esurat_session`) dan Bearer didukung melalui tombol **Authorize**. Untuk klien API
 eksternal:
 
 1. `GET /api/auth/csrf` atau gunakan Bearer token dari sesi yang sah.
 2. Sertakan header `x-csrf-token` yang sama dengan cookie `esurat_csrf` untuk request
    non-GET berbasis cookie.
-3. Endpoint publik (`/api/letters/types`, `/api/letters/preview`,
-   `/api/letters/generate`, `/api/public/search`, `/api/auth/csrf`, `/api/auth/login`)
-   tetap memerlukan CSRF bila memakai cookie; klien Bearer dikecualikan dari CSRF.
+3. Gunakan token CSRF baru setelah login. `/api/public/search` memerlukan sesi staf.
+   `/api/letters/preview` dan `/api/letters/generate` hanya menerima pengguna anonim
+   untuk surat umum bila `PUBLIC_LETTERS_ENABLED=1`. Permintaan tulis dengan Bearer
+   lokal yang valid dikecualikan dari pemeriksaan CSRF.

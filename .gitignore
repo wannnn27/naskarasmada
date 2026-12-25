@@ -27,4 +27,12 @@ node_modules/
 /apps/web/playwright-report/
 /apps/web/test-results/
 /apps/web/.vite/
+/.ci-storage/
+/release/
 .neon
+
+# Materi kunci privat dan sertifikat lokal
+*.key
+*.pem
+*.p12
+*.pfx

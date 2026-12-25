@@ -1,6 +1,6 @@
 # Panduan Operasional E-Surat SMADA
 
-Panduan ini ditujukan kepada pengguna Tata Usaha dan administrator teknis SMAN 2 Wonosari. Pembaruan alur akses: 8 Oktober 2026.
+Panduan ini ditujukan kepada pengguna Tata Usaha dan administrator teknis SMAN 2 Wonosari. Pembaruan alur akses: 17 Desember 2026.
 
 ## Batas penggunaan
 
@@ -21,9 +21,9 @@ E-Surat saat ini menyediakan 13 jenis surat otomatis:
 13. Undangan umum/eksternal.
 
 Administrator memantau ringkasan operasional dari dashboard `/admin` dan dapat
-menambahkan template DOCX lain dari menu **Template Surat** (`/admin/templates`).
+menambahkan template DOCX lain dari menu **Template Surat** (`/admin/template`).
 
-Folder `backend/templates_surat/active/` berisi 13 template aktif, `legacy/` berisi **18 dokumen belum aktif**, dan `master/` berisi satu master teknis kop. Jangan mengaktifkan dokumen legacy dengan mengganti nama atau menyalin tag tanpa proses migrasi dan uji pada [Audit Produksi](AUDIT_PRODUKSI.md#backlog-migrasi-18-template).
+Template bawaan berada di apps/api/assets/templates. Kelola versi melalui Template Surat.
 
 Ringkasan di layar adalah ringkasan data tervalidasi, bukan tampilan halaman Word. DOCX hasil generate belum dianggap final sampai diperiksa dan disetujui sesuai prosedur sekolah.
 
@@ -31,12 +31,12 @@ Ringkasan di layar adalah ringkasan data tervalidasi, bukan tampilan halaman Wor
 
 | Peran | Tanggung jawab minimum |
 | --- | --- |
-| Pengguna (`user`, tanpa login) | Membuka web, memilih jenis surat, mencari NIP/NIS, mengisi detail, dan mengunduh Word/PDF; tidak dapat mengakses panel atau tindakan administrasi |
+| Pengunjung | Hubungi TU atau gunakan surat umum bila layanan dibuka. Pencarian personel memerlukan akun staf. |
 | Operator TU (`operator`, dengan login) | Membuat dan memeriksa surat, mencari data master, melihat detail riwayat, dan mengekspor rekap; tidak dapat memakai nomor manual, membatalkan, atau mengelola template |
 | Administrator (`admin`, dengan login) | Menjaga service, akun, TLS, data master, template, backup/restore; dapat melihat riwayat, mengekspor, memakai nomor manual, membatalkan, dan menambah template |
 | Pemilik data/pimpinan | Menetapkan hak akses, retensi, kebijakan nomor surat, penerimaan pilot, dan respons insiden data pribadi |
 
-Pengguna tidak perlu login untuk membuat surat. Default `ESURAT_REQUIRE_LOGIN=0` berlaku untuk internet maupun LAN dengan akun admin yang dikonfigurasi. Login admin diperlukan untuk panel, riwayat, ekspor, pengelolaan template, nomor manual, dan pembatalan. Akun operator yang sudah ada tetap kompatibel untuk staf internal. Gunakan akun individual untuk tindakan administrasi; jangan berbagi akun atau meninggalkan sesi terbuka. Mode tanpa konfigurasi akun tetap dibatasi pada komputer lokal.
+Masuk dengan akun masing-masing dan ganti password sementara. Keluar dari akun akan mengakhiri seluruh sesi akun tersebut.
 
 ## Aturan keamanan data
 
@@ -44,7 +44,7 @@ Pengguna tidak perlu login untuk membuat surat. Default `ESURAT_REQUIRE_LOGIN=0`
 - Jangan mengirim Excel master, JSON, SQLite, backup, atau DOCX melalui kanal pribadi yang tidak disetujui.
 - Jangan menyimpan hasil surat permanen di folder `Downloads`; pindahkan ke sistem/folder arsip sekolah dengan hak akses terbatas.
 - Jangan menaruh data produksi atau backup di Git, GitHub, cloud drive publik, atau folder sinkronisasi tanpa persetujuan dan enkripsi.
-- Jangan membagikan kata sandi, hash kata sandi, atau `ESURAT_SECRET_KEY` di chat, tiket publik, screenshot, maupun commit.
+- Jangan membagikan kata sandi, hash kata sandi, atau `JWT_SECRET` di chat, tiket publik, screenshot, maupun commit.
 - Kunci layar atau logout ketika meja ditinggalkan.
 - Riwayat aplikasi menampilkan identitas dan nomor surat; aksesnya juga harus dibatasi.
 
@@ -60,10 +60,10 @@ Administrator atau petugas yang ditunjuk:
 - Periksa health lokal:
 
   ```powershell
-  Invoke-RestMethod http://127.0.0.1:5000/healthz
+  Invoke-RestMethod http://127.0.0.1:3000/health/ready
   ```
 
-- Pastikan respons berstatus sehat dan pemeriksaan database/template lulus.
+- Pastikan respons berstatus ok. Verifikasi template secara terpisah dari menu Template Surat.
 - Cocokkan jumlah/sampel master melalui pencarian dan laporan import yang disetujui; health sengaja tidak membuka jumlah data.
 - Jika status tidak sehat atau master berubah tanpa jadwal, hentikan penerbitan surat dan hubungi administrator.
 
@@ -167,7 +167,7 @@ Setelah disetujui, simpan DOCX/PDF final sesuai tata nama, klasifikasi, retensi,
 | HTTP 403 / CSRF atau akses admin | Browser mencoba mengambil token baru dan mengulang satu kali. Jika mengakses fungsi admin, login sebagai admin; selain itu minta admin memeriksa secret stabil dan durasi session |
 | HTTP 409 / proses sedang berjalan / nomor konflik | Tunggu, cek Riwayat, lalu minta admin memeriksa status; jangan klik berulang |
 | Aplikasi tanpa autentikasi menolak akses jaringan | Ini kontrol local-only; admin harus memasang autentikasi dan HTTPS, bukan mematikan kontrol |
-| `/healthz` gagal atau status tidak sehat | Hentikan penerbitan; simpan bukti waktu/error dan eskalasi |
+| `/health/ready` gagal atau status tidak sehat | Hentikan penerbitan; simpan bukti waktu/error dan eskalasi |
 | DOCX rusak, layout berubah, penandatangan salah, atau token tersisa | Jangan terbitkan; simpan sampel, hentikan jenis terkait, pulihkan template yang diketahui baik, restart, dan uji semua jenis |
 | Nomor tampak meloncat | Cek Riwayat untuk generate gagal/percobaan; jangan mengubah database langsung |
 | Ikon/font tidak tampil pada jaringan tertutup | Fungsi inti mungkin tetap jalan; laporkan ke admin. Asset eksternal perlu dipindahkan lokal sebelum penggunaan air-gapped |
@@ -176,130 +176,11 @@ Catat insiden dengan waktu, pengguna, jenis surat, nomor/request ID bila ada, sc
 
 ## Pemeliharaan administrator
 
-### Environment dan akses
+Pilih **Template Surat → Riwayat versi** untuk memeriksa berkas lama. Unduh sumber, periksa isinya di Word dan gunakan unggahan versi baru bila diperlukan. Ikuti batas ukuran pada formulir. Periksa hasil cetak sebelum pemakaian.
 
-Aplikasi membaca environment proses dan **tidak otomatis membaca `.env`**. Simpan konfigurasi pada mekanisme secret/service manager yang hanya dapat dibaca admin. Contoh variabel ada di [../.env.example](../.env.example).
+Kode arsip tersimpan tidak dapat diganti. Buat kode baru, sesuaikan template dan nonaktifkan kode lama. Gunakan **Riwayat Surat → Hari ini** untuk rekap WIB. Ekspor mengikuti filter di layar untuk semua halaman. Bila PDF gagal, unduh DOCX dari nomor yang sama. Periksa status gagal dan arsip bersama administrator sebelum membuat surat pengganti.
 
-Untuk satu komputer lokal, biarkan `ESURAT_HOST=127.0.0.1` dan jangan aktifkan akses jarak jauh. Untuk LAN, pertahankan backend di `127.0.0.1:5000`, gunakan `ESURAT_USERS_FILE` dengan akun admin individual, secret stabil, `ESURAT_HTTPS=1`, dan reverse proxy HTTPS pada port 443. Firewall tidak boleh membuka port 5000. Batasi `/healthz` di proxy/firewall. Vercel hanya boleh dipakai dengan Supabase PostgreSQL persisten, akun admin, dan secret stabil; tanpa `DATABASE_URL` aplikasi wajib gagal startup. Pengguna umum tetap mengakses alur pembuatan surat tanpa login.
-
-Letakkan root operasional di luar checkout Git dan set `ESURAT_DATA_ROOT`. Struktur yang direkomendasikan adalah `source/`, `master/`, `runtime/`, dan `config/users.json`. Lihat [README](../README.md#provision-data-secara-privat).
-
-Jangan menjalankan lebih dari satu proses/instance aplikasi pada database SQLite yang sama. Deployment multi-instance hanya menggunakan PostgreSQL dan tetap harus lulus uji concurrency nomor surat.
-
-### Import data master
-
-Lakukan pada maintenance window:
-
-1. Pastikan hanya file Excel resmi yang akan menjadi sumber.
-2. Buat backup data saat ini:
-
-   ```powershell
-   python backend/scripts/backup_data.py --include-excel
-   ```
-
-3. Jalankan pemeriksaan tanpa mengubah data:
-
-   ```powershell
-   python backend/scripts/import_excel_data.py
-   ```
-
-4. Baca seluruh output. Script memeriksa struktur dan keunikan NIP, NIS/NISN, kode, serta ringkasan jumlah/kelas. Jika ada `[GAGAL]`, perbaiki Excel dan ulangi check-only.
-5. Setelah laporan bersih dan jumlah disetujui, publikasikan:
-
-   ```powershell
-   python backend/scripts/import_excel_data.py --write
-   ```
-
-6. Restart service/aplikasi. Data dimuat ke memori saat startup; tanpa restart proses lama masih memakai data lama.
-7. Periksa `/healthz`, cocokkan laporan jumlah import, cari beberapa guru/siswa/kode, lalu generate satu surat UAT sesuai prosedur.
-
-Lokasi Excel alternatif dapat diberikan dengan `--guru-file`, `--murid-file`, dan `--kode-file`. Ketiga dataset divalidasi sebelum penulisan pertama, dan setiap JSON diganti secara atomik; walau demikian backup tetap wajib.
-
-### Rebuild template
-
-`backend/scripts/build_docx_templates.py` membangun ulang 13 template di `backend/templates_surat/active/`. Ia memakai `backend/templates_surat/master/kop_smada.docx` sebagai sumber teknis dan tidak mengaktifkan 18 template di `backend/templates_surat/legacy/`.
-
-Untuk template tambahan, login sebagai admin, buka **Template Surat**, lalu unggah
-DOCX maksimal 4 MB. Semua template wajib memiliki placeholder `nomor_surat` dan
-`tanggal_surat`. Pilih mode personel sesuai struktur dokumen:
-
-- **Satu personel**: tambahkan placeholder `nama`; data identitas lain seperti
-  `nip`, `nis`, `jabatan`, dan `kelas` disediakan sistem sesuai kategori.
-- **Banyak personel**: buat baris tabel berulang Docxtpl dengan
-  `{%tr for person in people %}` dan `{%tr endfor %}`. Gunakan nilai seperti
-  `person.nama`, `person.nip`, atau `person.jabatan`. Batas personel boleh
-  dikosongkan agar tidak dibatasi.
-- **Tanpa personel**: khusus kategori umum/eksternal dan tidak memerlukan
-  placeholder `nama`.
-
-Placeholder lain otomatis menjadi field formulir di sisi user. Setelah lolos
-validasi, template langsung aktif di katalog user dan tersimpan di database privat.
-Template dapat dihapus dari halaman admin dengan konfirmasi. Jika key sudah
-digunakan, pembaruan hanya dilakukan setelah administrator mencentang konfirmasi
-penggantian. Template bawaan tidak dapat ditimpa atau dihapus dari panel.
-
-1. Jadwalkan maintenance dan hentikan penerbitan surat.
-2. Backup/versioning seluruh 13 DOCX aktif dan master kop di lokasi privat.
-3. Jalankan:
-
-   ```powershell
-   python backend/scripts/build_docx_templates.py
-   ```
-
-4. Pastikan semua hasil berstatus `[OK]`; bila ada kegagalan, jangan restart ke versi yang tidak lengkap.
-5. Restart aplikasi agar validasi/hash template dimuat ulang.
-6. Jalankan:
-
-   ```powershell
-   python -m unittest discover -s backend/tests -t . -v
-   python backend/scripts/generate_qa_letters.py
-   ```
-
-7. Pastikan seluruh automated test lulus. Buka seluruh 13 file sintetis di `backend/qa/generated/` dan periksa Word serta Print Preview. QA otomatis tidak membaca data master produksi.
-8. Catat siapa yang menyetujui template dan hash/rilisnya.
-
-### Backup
-
-Backup online yang konsisten untuk SQLite, JSON, dan manifest SHA-256:
-
-```powershell
-python backend/scripts/backup_data.py
-python backend/scripts/backup_data.py --include-excel
-python backend/scripts/backup_data.py --output-dir D:\Backup-E-Surat
-python backend/scripts/verify_backup.py D:\Backup-E-Surat\surat-smada-YYYYMMDD-HHMMSS
-```
-
-Rekomendasi minimum:
-
-- backup harian selama aplikasi dipakai;
-- backup sebelum dan sesudah import, perubahan template, upgrade, atau restore;
-- salinan terenkripsi pada media terpisah/offsite yang disetujui;
-- akses hanya untuk petugas bernama;
-- kebijakan retensi dan pemusnahan tertulis;
-- uji restore berkala pada lingkungan terisolasi.
-
-`manifest.json` mencatat `layout_version`, mapping tujuan restore, path, ukuran, dan SHA-256 setiap berkas. `verify_backup.py` juga menolak file hilang/tambahan dan menjalankan SQLite `quick_check`; jalankan sebelum serta sesudah memindahkan backup. Backup default tidak mencakup source code, konfigurasi secret, atau template DOCX; simpan rilis aplikasi dan template secara terpisah serta privat.
-
-## Checklist restore/rollback
-
-Restore adalah operasi admin dan memerlukan persetujuan pemilik layanan. Rollback database dapat membuat nomor surat yang sudah terbit hilang dari riwayat dan berisiko digunakan kembali. Jika masalah hanya pada kode/template, prioritaskan rollback rilis tanpa mengganti database.
-
-1. Umumkan downtime dan hentikan service agar tidak ada generate baru.
-2. Catat gejala, waktu, rilis, nomor terakhir, dan surat yang mungkin sudah diterbitkan.
-3. Buat backup pra-restore dari keadaan saat ini; jangan menimpa bukti insiden.
-4. Pilih backup terakhir yang diketahui baik dan verifikasi semua SHA-256 terhadap `manifest.json`.
-5. Pulihkan hanya komponen yang diperlukan:
-   - kode/template dari artefak rilis privat;
-   - `guru.json`, `murid.json`, dan `kode_arsip.json` ke `$ESURAT_DATA_ROOT/master/` atau `ESURAT_DATA_DIR` bila master rusak;
-   - `surat_smada.db` ke `$ESURAT_DATA_ROOT/runtime/` atau `ESURAT_DB_PATH` hanya bila database memang harus dipulihkan;
-   - isi `source/` ke `$ESURAT_DATA_ROOT/source/` atau `ESURAT_SOURCE_DIR` bila workbook sumber juga harus dikembalikan.
-6. Pastikan file berada pada folder yang benar dan hak akses tetap terbatas.
-7. Start ulang satu instance aplikasi dengan environment produksi yang benar.
-8. Periksa `/healthz`, laporan/sampel master, beberapa pencarian, login, dan Riwayat.
-9. Jalankan automated test dan QA seluruh 13 template, lalu buka DOCX hasilnya.
-10. Rekonsiliasi nomor surat terhadap register/arsip nyata. Tandai nomor yang pernah terbit; jangan menghapus atau menggunakan ulang nomor hanya karena tidak ada di database hasil restore.
-11. Minta pengguna TU/pemilik layanan menyetujui pembukaan kembali.
-12. Dokumentasikan backup yang dipakai, hash, pelaksana, hasil uji, dan tindakan pencegahan.
+Ikuti [panduan deployment](DEPLOYMENT.md) untuk data master, pencadangan PostgreSQL dan penyimpanan privat. Uji pemulihan di lingkungan terpisah dan cocokkan nomor terakhir dengan register resmi.
 
 ## Checklist penutupan hari kerja
 

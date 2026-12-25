@@ -4,21 +4,11 @@ Checklist ini memisahkan pekerjaan yang sudah diterapkan di kode dari tindakan
 yang membutuhkan pemilik repository, administrator server, Tata Usaha, dan
 pimpinan sekolah. Jangan menandai kotak tanpa bukti.
 
-## A. Kandidat source code
+## A. Kandidat SIPENA
 
-- [x] Data operasional dikeluarkan dari Git index kandidat.
-- [x] CI menolak data/database/workbook operasional yang terlacak.
-- [x] Vercel tanpa PostgreSQL persisten ditolak; fallback database demo dihapus.
-- [x] Dukungan Supabase PostgreSQL memakai schema privat, RLS, dan counter atomik.
-- [x] Lokasi data eksternal dan fail-fast persistence tersedia.
-- [x] Akun individual/role, audit aktor, login throttling, dan session stabil.
-- [x] Pemulihan CSRF satu kali di browser.
-- [x] Riwayat search/filter/pagination/CSV dan pembatalan bernomor.
-- [x] QA menggunakan fixture sintetis.
-- [x] Workflow CI Python 3.11/3.14 tersedia.
-- [ ] Review diff oleh maintainer kedua.
-- [ ] Tentukan owner dan lisensi source code.
-- [ ] Buat versi/tag kandidat setelah seluruh review lulus.
+- [ ] Catat commit, versi Node, PostgreSQL, browser, sistem operasi dan pemilik rilis.
+- [ ] Jalankan [prosedur uji](TESTING.md) dan arsipkan hasil CI tanpa kredensial atau data pribadi.
+- [ ] Pastikan rollback aplikasi dan pemulihan penyimpanan sudah dilatih.
 
 ## B. Insiden PII Git/hosting — owner repository
 
@@ -38,70 +28,19 @@ pimpinan sekolah. Jangan menandai kotak tanpa bukti.
   dipublikasikan kepada pihak lain.
 - [ ] Residual risk dan penutupan insiden ditandatangani.
 
-## C. Provision server privat — administrator
+## C. Server privat
 
-- [ ] Satu server/PC dan satu proses aplikasi ditetapkan.
-- [ ] `ESURAT_DATA_ROOT` berada di luar checkout Git dengan ACL minimum.
-- [ ] Tiga workbook resmi diprovision melalui kanal privat.
-- [ ] Import check-only lulus, hasil hitungan direview, lalu `--write` dijalankan.
-- [ ] `users.json` privat berisi akun individual aktif; tidak ada akun bersama
-  yang tidak dapat ditelusuri.
-- [ ] Secret acak stabil dipasang; file konfigurasi tidak dapat dibaca pengguna
-  biasa.
-- [ ] Reverse proxy HTTPS, sertifikat tepercaya, HSTS, dan firewall diuji.
-- [ ] Port backend 5000 tidak dapat dijangkau langsung dari LAN.
-- [ ] `/healthz` hanya dapat dijangkau monitor/admin yang ditetapkan.
-- [ ] Service otomatis start/restart memakai akun OS berprivilege minimum.
-- [ ] Rotasi log, monitoring kapasitas disk, dan alert service/backup aktif.
+- [ ] Gunakan [deployment NestJS dan React](DEPLOYMENT.md), koneksi migrasi langsung, STORAGE_ROOT persisten dengan izin minimum dan cadangan terenkripsi.
+- [ ] Tinjau HOST, TLS, COOKIE_SECURE, TRUST_PROXY, origin, CSP frontend serta rahasia. Matikan Swagger dan surat publik kecuali disetujui.
+- [ ] Verifikasi liveness, readiness 200/503, akses storage, alarm kegagalan, korelasi permintaan dan retensi audit.
+- [ ] Uji LibreOffice sebagai akun layanan dan cocokkan PDF dengan DOCX.
 
-Untuk profil cloud/Supabase, ganti pemeriksaan server lokal di atas dengan bukti
-ekuivalen dan lengkapi seluruh item berikut:
+## D. Validasi sebelum pilot
 
-- [ ] Project Supabase khusus E-Surat, region, owner, plan, retensi, dan billing
-  disetujui sekolah.
-- [x] Backup lokal pra-migrasi dibuat dan lolos `verify_backup.py` (29 Agustus 2026).
-- [x] Dry-run serta migrasi master, riwayat, dan counter lulus pada target kosong
-  E-Surat-SMADA (29 Agustus 2026: 50 guru, 750 murid, 146 kode, 9 riwayat,
-  dan 3 counter).
-- [ ] `DATABASE_URL` Transaction Pooler hanya tersimpan di secret Vercel.
-- [ ] Runtime memakai role `esurat_runtime` berhak minimum; bukan role pemilik
-  `postgres`, `service_role`, `authenticated`, atau `anon`.
-- [ ] Data API dimatikan; schema `esurat` tidak diekspos.
-- [x] RLS aktif dan role `anon`, `authenticated`, `service_role` tidak memiliki
-  privilege pada tabel operasional.
-- [ ] MCP writable dicabut atau diubah read-only sebelum PII produksi dipakai.
-- [ ] Minimal satu akun admin individual tersedia dan tidak dipakai bersama;
-  pengguna umum telah diuji tanpa login.
-
-## D. Verifikasi teknis kandidat
-
-Catat tanggal, pelaksana, commit/tag, Python, dan output pada tiket/berita acara
-privat.
-
-```powershell
-python backend/scripts/check_no_sensitive_tracking.py
-python -m pip check
-python -m unittest discover -s backend/tests -t . -v
-python backend/scripts/generate_qa_letters.py
-python backend/scripts/verify_backup.py <direktori-backup-uji>
-python -m compileall app.py backend esurat.py
-node --check frontend/static/app.js
-node --check frontend/static/admin.js
-node --check frontend/static/login.js
-node --check frontend/static/session.js
-python -m pyrefly check --config pyrefly.toml --min-severity warn
-```
-
-- [ ] Semua perintah lulus pada artefak yang benar-benar akan dideploy.
-- [ ] Run CI pada remote bersih lulus untuk Python 3.11 dan 3.14.
-- [ ] Startup tanpa master/database persisten gagal dengan pesan yang benar.
-- [ ] Startup Vercel tanpa PostgreSQL gagal; startup dengan Supabase dan secret
-  lengkap lulus.
-- [ ] Login salah/rate limit, logout, session expiry, dan retry CSRF diuji browser.
-- [ ] Pengguna umum tidak dapat memakai nomor manual atau membatalkan.
-- [ ] Admin dapat nomor manual dan membatalkan dengan alasan.
-- [ ] Filter, pagination, CSV, idempotensi, dan concurrency cocok dengan database
-  target serta register.
+- [ ] Uji pergantian password, logout semua perangkat dan batas peran admin serta operator.
+- [ ] Uji pencarian staf, penolakan pencarian publik, CSRF dan batas laju di belakang proxy.
+- [ ] Pastikan penerbitan paralel, pembatalan, filter WIB, CSV serta pemulihan gagal konsisten dengan register.
+- [ ] Periksa fokus keyboard, pembaca layar, zoom, layar sempit, dialog dan navigasi.
 
 ## E. UAT Tata Usaha dan dokumen
 
@@ -124,7 +63,7 @@ python -m pyrefly check --config pyrefly.toml --min-severity warn
 - [ ] RPO/RTO dan retensi disahkan.
 - [ ] Backup harian terenkripsi dijadwalkan ke media terpisah.
 - [ ] Manifest dan SHA-256 diverifikasi.
-- [ ] Restore master + database aktif (SQLite/PostgreSQL) dilakukan di lingkungan
+- [ ] Restore master + database aktif (PostgreSQL) dilakukan di lingkungan
   terisolasi.
 - [ ] Nomor setelah restore direkonsiliasi dengan register/surat yang telah
   terbit; tidak ada nomor terpakai ulang.

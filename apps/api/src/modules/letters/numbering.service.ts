@@ -32,7 +32,7 @@ export class NumberingService {
     const sequence = Number(rows[0]?.lastSeq ?? 0);
     return {
       sequence,
-      letterNumber: `${code}/${String(sequence).padStart(3, '0')}/${this.config.numberSuffix}/${year}`,
+      letterNumber: this.format(code, sequence, year),
     };
   }
 

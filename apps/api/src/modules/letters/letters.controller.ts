@@ -19,23 +19,12 @@ import {
   GenerateLetterDto,
   LetterHistoryQueryDto,
   PreviewLetterDto,
-  PublicSearchQueryDto,
+  ArchiveDownloadQueryDto,
 } from './dto/letter.dto';
 import { Public, Roles } from '../../common/decorators/auth.decorators';
 import { CurrentUser } from '../../common/decorators/request.decorators';
 import { AuthUser } from '../../common/types/auth-user';
-
-function contentDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-}
-
-function requestMeta(request: Request): { ip: string; userAgent: string } {
-  return {
-    ip: request.ip || request.socket.remoteAddress || 'unknown',
-    userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
-  };
-}
+import { contentDisposition, requestMeta } from '../../common/http/request';
 
 @ApiTags('Letters')
 @Controller('letters')
@@ -74,7 +63,8 @@ export class LettersController {
       'X-Letter-Id': file.letterId,
       'X-Letter-Number': file.letterNumber,
       'X-Letter-Status': file.status,
-      'Access-Control-Expose-Headers': 'X-Letter-Id, X-Letter-Number, X-Letter-Status, Content-Disposition',
+      'Access-Control-Expose-Headers':
+        'X-Letter-Id, X-Letter-Number, X-Letter-Status, Content-Disposition',
     });
     return new StreamableFile(file.buffer);
   }
@@ -131,28 +121,19 @@ export class LettersController {
   @Get(':id/download')
   async download(
     @Param('id') id: string,
-    @Query('format') format: string,
+    @Query() query: ArchiveDownloadQueryDto,
     @CurrentUser() user: AuthUser,
     @Req() request: Request,
   ) {
-    const mode = format === 'pdf' ? 'pdf' : 'docx';
-    const file = await this.service.download(id, mode, user, requestMeta(request));
+    const file = await this.service.download(
+      id,
+      query.format ?? 'docx',
+      user,
+      requestMeta(request),
+    );
     return new StreamableFile(file.buffer, {
       type: file.mimeType,
       disposition: contentDisposition(file.filename),
     });
-  }
-}
-
-@ApiTags('Public')
-@Controller('public')
-export class PublicController {
-  constructor(private readonly service: LettersService) {}
-
-  @Public()
-  @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  @Get('search')
-  search(@Query() query: PublicSearchQueryDto) {
-    return this.service.search(query);
   }
 }

@@ -1,19 +1,13 @@
-import {
-  Injectable,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { isEmail } from 'class-validator';
 import { LetterTemplate, LetterTemplateVersion } from '@prisma/client';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthUser } from '../../common/types/auth-user';
 import { LetterTemplatesService } from '../letter-templates/letter-templates.service';
 import { LetterFieldDefinition } from '../letter-templates/builtin-registry';
-import {
-  formatIndonesianDate,
-  isValidIsoDate,
-  normalizeText,
-} from '../../common/utils/date';
+import { formatIndonesianDate, isValidIsoDate, normalizeText } from '../../common/utils/date';
 import { validateSafeText } from '../../common/utils/text';
 import { GenerateLetterDto, PreviewLetterDto } from './dto/letter.dto';
 
@@ -118,7 +112,10 @@ function sortDeep(value: unknown): unknown {
   return value;
 }
 
-function stablePayloadHash(payload: Record<string, unknown>, context: Record<string, unknown>): string {
+function stablePayloadHash(
+  payload: Record<string, unknown>,
+  context: Record<string, unknown>,
+): string {
   const material = JSON.stringify(sortDeep({ payload, context }));
   return `v1:${createHash('sha256').update(material).digest('hex')}`;
 }
@@ -131,47 +128,55 @@ export class LetterContextService {
     private readonly config: AppConfigService,
   ) {}
 
-  private async loadPerson(kind: 'GURU' | 'MURID', identifier: string): Promise<LetterPerson | null> {
+  private async loadPeople(kind: 'GURU' | 'MURID', ids: string[]) {
+    const result = new Map<string, LetterPerson>();
     if (kind === 'GURU') {
-      const employee = await this.prisma.employee.findUnique({ where: { nip: identifier } });
-      if (!employee || !employee.active) return null;
-      return {
-        kind: 'EMPLOYEE',
-        recordId: employee.id,
-        name: employee.nama,
-        identifier: employee.nip,
-        fields: {
-          nama: employee.nama,
-          nip: employee.nip,
-          jabatan: employee.jabatan,
-          golongan: employee.golongan ?? '',
-          ttl: employee.ttl ?? '',
-          status_pegawai: employee.statusPegawai ?? '',
-          tmt_golongan: employee.tmtGolongan ?? '',
-          kedudukan: employee.kedudukan ?? '',
-        },
-      };
+      const employees = await this.prisma.employee.findMany({
+        where: { active: true, nip: { in: ids } },
+      });
+      for (const employee of employees)
+        result.set(employee.nip, {
+          kind: 'EMPLOYEE',
+          recordId: employee.id,
+          name: employee.nama,
+          identifier: employee.nip,
+          fields: {
+            nama: employee.nama,
+            nip: employee.nip,
+            jabatan: employee.jabatan,
+            golongan: employee.golongan ?? '',
+            ttl: employee.ttl ?? '',
+            status_pegawai: employee.statusPegawai ?? '',
+            tmt_golongan: employee.tmtGolongan ?? '',
+            kedudukan: employee.kedudukan ?? '',
+          },
+        });
+      return result;
     }
 
-    const student = await this.prisma.student.findFirst({
-      where: { OR: [{ nis: identifier }, { nisn: identifier }] },
+    const students = await this.prisma.student.findMany({
+      where: { active: true, OR: [{ nis: { in: ids } }, { nisn: { in: ids } }] },
     });
-    if (!student || !student.active) return null;
-    return {
-      kind: 'STUDENT',
-      recordId: student.id,
-      name: student.nama,
-      identifier: student.nis,
-      fields: {
-        nama: student.nama,
-        nis: student.nis,
-        nisn: student.nisn,
-        kelas: student.kelas,
-        jk: student.jenisKelamin ?? '',
-        agama: student.agama ?? '',
-        mapel_pilihan: student.mapelPilihan ?? '',
-      },
-    };
+    for (const student of students) {
+      const person: LetterPerson = {
+        kind: 'STUDENT',
+        recordId: student.id,
+        name: student.nama,
+        identifier: student.nis,
+        fields: {
+          nama: student.nama,
+          nis: student.nis,
+          nisn: student.nisn,
+          kelas: student.kelas,
+          jk: student.jenisKelamin ?? '',
+          agama: student.agama ?? '',
+          mapel_pilihan: student.mapelPilihan ?? '',
+        },
+      };
+      result.set(student.nis, person);
+      if (student.nisn && !result.has(student.nisn)) result.set(student.nisn, person);
+    }
+    return result;
   }
 
   private async resolveHeadmaster(): Promise<LetterSigner | null> {
@@ -206,13 +211,18 @@ export class LetterContextService {
   ): Promise<PreparedLetter> {
     if (!actor && !this.config.publicLettersEnabled) {
       unprocessable('Pembuatan surat publik sedang dinonaktifkan', {
-        _form: 'Silakan login sebagai staf TU untuk membuat surat',
+        _form: 'Hubungi Tata Usaha untuk mengajukan surat.',
       });
     }
 
     const { template, version, fields, defaults } = await this.templates.findActiveByKey(
       dto.templateKey,
     );
+    if (!actor && (template.category !== 'UMUM' || template.personMode !== 'NONE')) {
+      unprocessable('Surat ini dilayani oleh Tata Usaha', {
+        _form: 'Hubungi Tata Usaha.',
+      });
+    }
     const role = actor ? actor.role : 'PUBLIC';
     const errors: Record<string, string> = {};
 
@@ -226,7 +236,7 @@ export class LetterContextService {
     const postedCode = normalizeText(dto.kodeArsip);
     let archiveCode = template.defaultCode;
     if (postedCode) {
-      if (role === 'PUBLIC' && postedCode !== template.defaultCode) {
+      if (role === 'PUBLIC') {
         errors.kodeArsip = 'kode klasifikasi ditentukan otomatis oleh sistem';
       } else {
         archiveCode = postedCode;
@@ -250,11 +260,16 @@ export class LetterContextService {
 
     // ---- Field dinamis --------------------------------------------------
     const postedFields = dto.fields ?? {};
+    const allowedFields = new Set(fields.map((field) => field.name));
     for (const key of Object.keys(postedFields)) {
       if (PROTECTED_FIELDS.has(key)) {
         errors[key] = 'nilai ini dikelola oleh sistem';
+      } else if (!allowedFields.has(key) || typeof postedFields[key] !== 'string') {
+        errors.fields = 'field tidak dikenal atau nilainya bukan teks';
       }
     }
+
+    if (Object.keys(errors).length) unprocessable('Data surat belum valid', errors);
 
     const normalizedFields: Record<string, string> = {};
     const fieldValues: Array<{ name: string; label: string; value: string }> = [];
@@ -299,6 +314,20 @@ export class LetterContextService {
         maxLength: definition.maxLength ?? 500,
         allowEmpty: !required,
       });
+      if (rawValue && template.key === 'surat_rekomendasi_murid') {
+        if (definition.name === 'nip_guru_pendamping' && !/^\d{18}$/.test(rawValue)) {
+          errors[errorKey] = 'NIP harus tepat 18 digit';
+        }
+        if (definition.name === 'email_guru_pendamping' && !isEmail(rawValue)) {
+          errors[errorKey] = 'alamat email tidak valid';
+        }
+        if (
+          definition.name === 'telepon_guru_pendamping' &&
+          !/^\+?\d{7,15}$/.test(rawValue.replace(/[ ().-]/g, ''))
+        ) {
+          errors[errorKey] = 'nomor telepon tidak valid';
+        }
+      }
       if (safeTextError) {
         errors[errorKey] = safeTextError;
         continue;
@@ -318,6 +347,16 @@ export class LetterContextService {
     // ---- Personel -------------------------------------------------------
     const mode = template.personMode;
     const people: LetterPerson[] = [];
+    if (mode === 'NONE' && (dto.personId || dto.personIds?.length)) {
+      errors.personId = 'jenis surat ini tidak menerima data personel';
+    }
+    if (
+      (mode === 'SINGLE' &&
+        ((dto.personIds?.length ?? 0) > 1 || (dto.personId && dto.personIds))) ||
+      (mode === 'MULTIPLE' && dto.personId)
+    ) {
+      errors.personId = 'pilihan personel tidak sesuai dengan jenis surat';
+    }
     if (mode !== 'NONE') {
       const identifiers =
         mode === 'MULTIPLE'
@@ -331,20 +370,25 @@ export class LetterContextService {
         errors[errorKey] = `maksimal ${template.maxPeople} personel dalam satu surat`;
       } else if (new Set(identifiers).size !== identifiers.length) {
         errors[errorKey] = 'personel yang sama tidak boleh dipilih dua kali';
+      } else if (identifiers.some((id) => !/^\d{1,24}$/.test(id))) {
+        errors[errorKey] = 'setiap identifier personel harus berupa angka';
       } else {
+        const records = await this.loadPeople(
+          template.category === 'GURU' ? 'GURU' : 'MURID',
+          identifiers,
+        );
+        const seen = new Set<string>();
         for (const identifier of identifiers) {
-          if (!/^\d{1,24}$/.test(identifier)) {
-            errors[errorKey] = 'setiap identifier personel harus berupa angka';
-            break;
-          }
-          const person = await this.loadPerson(
-            template.category === 'GURU' ? 'GURU' : 'MURID',
-            identifier,
-          );
+          const person = records.get(identifier);
           if (!person) {
-            errors[errorKey] = `data personel ${identifier} tidak ditemukan`;
+            errors[errorKey] = 'data personel tidak ditemukan';
             break;
           }
+          if (seen.has(person.recordId)) {
+            errors[errorKey] = 'personel yang sama tidak boleh dipilih dua kali';
+            break;
+          }
+          seen.add(person.recordId);
           people.push(person);
         }
       }
@@ -375,6 +419,7 @@ export class LetterContextService {
       };
     } else {
       signer = await this.resolveHeadmaster();
+      if (signer && !actor) signer.nip = '';
     }
 
     if (!signer) {
@@ -440,10 +485,7 @@ export class LetterContextService {
     const purpose =
       PURPOSE_FIELDS.map((name) => normalizedFields[name]).find((value) => !!value) ?? '';
     const applicantName =
-      primary?.name ||
-      normalizedFields.penerima ||
-      normalizedFields.tujuan ||
-      template.label;
+      primary?.name || normalizedFields.penerima || normalizedFields.tujuan || template.label;
     const applicantIdentifier = primary?.identifier ?? '';
 
     const payload: Record<string, unknown> = {
@@ -504,7 +546,7 @@ export class LetterContextService {
       })),
       signer: {
         name: prepared.signer.name,
-        nip: prepared.signer.nip,
+        nip: canSeeArchiveCode ? prepared.signer.nip : '',
         role: prepared.signer.role,
         jabatan: prepared.signer.jabatan,
       },

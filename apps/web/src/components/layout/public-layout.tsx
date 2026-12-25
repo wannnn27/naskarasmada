@@ -1,6 +1,6 @@
-import { HelpCircle, LogOut, Menu, ShieldCheck, UserRound } from 'lucide-react';
+import { CalendarDays, HelpCircle, LogOut, Menu, UserRound } from 'lucide-react';
 import * as React from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Navigate, Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useSession } from '@/providers/session';
+import { todayIso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 export function PublicLayout() {
@@ -20,44 +21,42 @@ export function PublicLayout() {
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
 
+  const [date, setDate] = React.useState(todayIso);
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setDate(todayIso()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const handleLogout = async () => {
     await logout();
     navigate('/');
   };
 
+  if (user?.mustChangePassword) return <Navigate to="/ubah-password" replace />;
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur">
-        <div className="mx-auto flex min-h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5" aria-label="SIPENA, halaman utama">
+    <div className="public-portal flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-30 border-b border-line bg-white">
+        <div className="mx-auto flex min-h-16 w-full max-w-[82rem] lg:px-[4vw] items-center justify-between gap-1 px-3 py-2.5 sm:gap-3 sm:px-6">
+          <Link to="/" className="flex items-center gap-2.5">
             <BrandLogo />
             <span className="leading-tight">
-              <strong className="block text-[15px] font-extrabold tracking-wide text-ink">SIPENA</strong>
-              <small className="block text-[11.5px] text-ink-muted">SMAN 2 Wonosari</small>
+              <strong className="block text-lg font-extrabold tracking-tight text-ink">
+                SIPENA
+              </strong>
+              <small className="hidden min-[360px]:block whitespace-nowrap text-xs text-ink-muted">SMAN 2 Wonosari</small>
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Navigasi utama">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                cn(
-                  'rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors',
-                  isActive ? 'bg-brand-soft text-brand' : 'text-ink-secondary hover:bg-muted hover:text-ink',
-                )
-              }
-            >
-              Buat Surat
-            </NavLink>
-            {isStaff ? (
-              <>
+          {isStaff && (
+            <nav className="hidden items-center gap-1 md:flex" aria-label="Navigasi utama">
                 <NavLink
                   to="/admin/riwayat"
                   className={({ isActive }) =>
                     cn(
-                      'rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors',
-                      isActive ? 'bg-brand-soft text-brand' : 'text-ink-secondary hover:bg-muted hover:text-ink',
+                      'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
+                      isActive
+                        ? 'bg-brand-soft text-brand'
+                        : 'text-ink-secondary hover:bg-muted hover:text-ink',
                     )
                   }
                 >
@@ -67,49 +66,58 @@ export function PublicLayout() {
                   to="/admin"
                   className={({ isActive }) =>
                     cn(
-                      'rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors',
-                      isActive ? 'bg-brand-soft text-brand' : 'text-ink-secondary hover:bg-muted hover:text-ink',
+                      'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
+                      isActive
+                        ? 'bg-brand-soft text-brand'
+                        : 'text-ink-secondary hover:bg-muted hover:text-ink',
                     )
                   }
                 >
                   Ruang Kerja TU
                 </NavLink>
-              </>
-            ) : null}
-          </nav>
+            </nav>
+          )}
 
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setHelpOpen(true)}>
+          <div className="flex items-center gap-0 sm:gap-2">
+            {!isStaff && (
+              <time dateTime={date} className="mr-2 hidden items-center gap-2 border-r border-line pr-4 text-sm text-ink-secondary md:flex">
+                <CalendarDays className="h-4 w-4 text-brand" aria-hidden="true" />
+                {new Intl.DateTimeFormat('id-ID', {
+                  dateStyle: 'full', timeZone: 'Asia/Jakarta',
+                }).format(new Date(date))}
+              </time>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="max-sm:w-9 max-sm:px-0"
+              aria-label="Panduan penggunaan"
+              onClick={() => setHelpOpen(true)}
+            >
               <HelpCircle className="h-4 w-4" />
-              <span className="hidden sm:inline">Bantuan</span>
+              <span className="hidden sm:inline">Panduan</span>
             </Button>
             {user ? (
               <>
-                <span className="hidden items-center gap-2 rounded-lg border border-line bg-subtle px-2.5 py-1.5 text-xs sm:flex">
+                <span className="hidden max-w-52 items-center gap-2 rounded-lg border border-line bg-subtle px-2.5 py-1.5 text-xs xl:flex">
                   <UserRound className="h-3.5 w-3.5 text-brand" />
-                  <span className="font-semibold text-ink">{user.username}</span>
+                  <span className="truncate font-semibold text-ink">{user.username}</span>
                   <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand">
                     {user.role}
                   </span>
                 </span>
-                <Button variant="secondary" size="sm" onClick={handleLogout}>
+                <Button variant="secondary" size="sm" aria-label="Keluar" onClick={handleLogout}>
                   <LogOut className="h-4 w-4" />
                   <span className="hidden sm:inline">Keluar</span>
                 </Button>
               </>
-            ) : (
-              <Button variant="secondary" size="sm" asChild>
-                <Link to="/login">
-                  <ShieldCheck className="h-4 w-4" /> Masuk Staf
-                </Link>
-              </Button>
-            )}
+            ) : null}
             <Button
               variant="ghost"
               size="icon"
               className="md:hidden"
               onClick={() => setMenuOpen((value) => !value)}
-              aria-label="Buka navigasi"
+              aria-label={menuOpen ? 'Tutup navigasi' : 'Buka navigasi'}
               aria-expanded={menuOpen}
             >
               <Menu className="h-5 w-5" />
@@ -118,9 +126,16 @@ export function PublicLayout() {
         </div>
 
         {menuOpen ? (
-          <nav className="border-t border-line bg-white px-4 py-2 md:hidden" aria-label="Navigasi seluler">
-            <Link to="/" className="block rounded-lg px-3 py-2 text-sm font-semibold text-ink" onClick={() => setMenuOpen(false)}>
-              Buat Surat
+          <nav
+            className="border-t border-line bg-white px-4 py-2 md:hidden"
+            aria-label="Navigasi seluler"
+          >
+            <Link
+              to="/panduan"
+              className="block rounded-lg px-3 py-2 text-sm font-semibold text-ink"
+              onClick={() => setMenuOpen(false)}
+            >
+              Panduan
             </Link>
             {isStaff ? (
               <>
@@ -145,18 +160,15 @@ export function PublicLayout() {
       </header>
 
       <main className="flex-1">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mx-auto w-full max-w-[82rem] lg:px-[4vw] px-3 py-3 sm:px-6 lg:py-[clamp(12px,2vh,32px)]">
           <Outlet />
         </div>
       </main>
 
       <footer className="border-t border-line bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-ink-muted sm:px-6">
-          <p>
-            <strong className="text-ink-secondary">SIPENA</strong> · Sistem Informasi Persuratan Otomatis SMAN 2
-            Wonosari
-          </p>
-          <p>Data personel bersumber dari master resmi sekolah.</p>
+        <div className="mx-auto flex w-full max-w-[82rem] lg:px-[4vw] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-ink-muted sm:px-6 lg:text-sm">
+          <p>© {date.slice(0, 4)} <strong className="text-ink">SMAN 2 Wonosari</strong></p>
+          <p>SIPENA · Sistem Informasi Persuratan Otomatis</p>
         </div>
       </footer>
 
@@ -167,20 +179,33 @@ export function PublicLayout() {
             <DialogDescription>Alur pembuatan surat di SIPENA.</DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3 text-sm text-ink-secondary">
-            <ol className="list-decimal space-y-2 pl-5">
-              <li>Pilih kategori dan template surat yang sesuai.</li>
-              <li>
-                Jika template memerlukan personel, cari lalu pilih data resmi dari master. Surat tugas dapat memuat
-                banyak guru/staf; template dengan batas personel akan menolak jumlah berlebih.
-              </li>
-              <li>Isi detail wajib dan periksa rentang tanggal.</li>
-              <li>Periksa Ringkasan Data, lalu unduh dokumen Word atau PDF.</li>
-            </ol>
-            <p className="rounded-lg border border-brand-border bg-brand-soft px-3 py-2 text-[13px] text-brand">
-              {isStaff
-                ? 'Nomor surat manual tersedia untuk admin. Jika dikosongkan, sistem mengalokasikan nomor resmi secara otomatis.'
-                : 'Sistem mengalokasikan nomor surat resmi secara otomatis saat dokumen dibuat.'}
-            </p>
+            <details className="group border-b border-line pb-3" open>
+              <summary className="cursor-pointer font-semibold text-brand">Bagaimana cara membuat surat?</summary>
+              <ol className="mt-3 list-decimal space-y-2 pl-5">
+                <li>{isStaff ? 'Pilih kategori dan jenis surat.' : 'Buka Umum / Eksternal lalu pilih template surat.'}</li>
+                {isStaff && <li>Jika diperlukan, cari dan pilih personel dari data sekolah.</li>}
+                <li>Isi detail wajib dan periksa tanggal surat.</li>
+                <li>Periksa ringkasan, lalu unduh Word atau PDF jika tersedia.</li>
+              </ol>
+            </details>
+            <details className="border-b border-line pb-3">
+              <summary className="cursor-pointer font-semibold text-brand">Bagaimana dengan surat guru atau siswa?</summary>
+              <p className="mt-2">
+                {isStaff
+                  ? 'Pilih Guru & Staf atau Siswa / Murid. Cari nama personel dan cocokkan identitasnya sebelum melanjutkan.'
+                  : 'Lihat jenis surat di kategori Guru & Staf atau Siswa / Murid. Sampaikan jenis surat, tujuan, dan tanggal yang diperlukan kepada Tata Usaha.'}
+              </p>
+            </details>
+            <details className="border-b border-line pb-3">
+              <summary className="cursor-pointer font-semibold text-brand">Bagaimana cara mendapatkan nomor surat?</summary>
+              <p className="mt-2">
+                Sistem memberikan nomor resmi saat surat dibuat.
+                {isStaff && ' Administrator juga dapat memasukkan nomor secara manual.'}
+              </p>
+            </details>
+            <Link to="/panduan" className="inline-block font-semibold text-brand underline underline-offset-4" onClick={() => setHelpOpen(false)}>
+              Baca panduan lengkap
+            </Link>
           </DialogBody>
         </DialogContent>
       </Dialog>

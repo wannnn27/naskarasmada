@@ -110,15 +110,15 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
   });
 
   const deactivate = useMutation({
-    mutationFn: (employee: Employee) =>
-      request(`/employees/${employee.id}`, { method: 'DELETE' }),
+    mutationFn: (employee: Employee) => request(`/employees/${employee.id}`, { method: 'DELETE' }),
     onSuccess: () => {
       toast.success('Data pegawai dinonaktifkan.');
       setDeactivateTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['employees'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
-    onError: (error) => toast.error('Gagal menonaktifkan pegawai.', { description: errorMessage(error) }),
+    onError: (error) =>
+      toast.error('Gagal menonaktifkan pegawai.', { description: errorMessage(error) }),
   });
 
   const openCreate = () => {
@@ -214,7 +214,10 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Data pegawai belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Data pegawai belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
           <EmptyState
@@ -238,20 +241,26 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
                 <TBody>
                   {query.data.items.map((employee) => (
                     <TR key={employee.id}>
-                      <TD className="whitespace-nowrap font-mono text-[12px]">{employee.nip}</TD>
-                      <TD>
+                      <TD data-label="NIP" className="whitespace-nowrap font-mono text-[12px]">
+                        {employee.nip}
+                      </TD>
+                      <TD data-label="Nama">
                         <span className="font-semibold text-ink">{employee.nama}</span>
                         {employee.ttl ? (
-                          <span className="mt-0.5 block text-[11px] text-ink-muted">{employee.ttl}</span>
+                          <span className="mt-0.5 block text-[11px] text-ink-muted">
+                            {employee.ttl}
+                          </span>
                         ) : null}
                       </TD>
-                      <TD className="max-w-[240px]">
+                      <TD data-label="Jabatan" className="max-w-[240px]">
                         <span className="block truncate">{employee.jabatan}</span>
                         {employee.kedudukan ? (
-                          <span className="mt-0.5 block text-[11px] text-ink-muted">{employee.kedudukan}</span>
+                          <span className="mt-0.5 block text-[11px] text-ink-muted">
+                            {employee.kedudukan}
+                          </span>
                         ) : null}
                       </TD>
-                      <TD className="whitespace-nowrap text-[12px]">
+                      <TD data-label="Golongan" className="whitespace-nowrap text-[12px]">
                         {employee.golongan || '—'}
                         {employee.tmtGolongan ? (
                           <span className="mt-0.5 block text-[11px] text-ink-muted">
@@ -259,15 +268,19 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
                           </span>
                         ) : null}
                       </TD>
-                      <TD>
+                      <TD data-label="Status">
                         <Badge variant={employee.active ? 'success' : 'warning'}>
                           {employee.active ? 'Aktif' : 'Nonaktif'}
                         </Badge>
                       </TD>
                       {canEdit ? (
-                        <TD>
+                        <TD data-label="Aksi">
                           <div className="flex items-center justify-end gap-1">
-                            <Button variant="secondary" size="sm" onClick={() => openEdit(employee)}>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => openEdit(employee)}
+                            >
                               <Pencil className="h-3.5 w-3.5" /> Ubah
                             </Button>
                             {employee.active ? (
@@ -309,7 +322,10 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
           </DialogHeader>
           <DialogBody className="space-y-4">
             {serverError ? (
-              <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+              <p
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+              >
                 {serverError}
               </p>
             ) : null}
@@ -413,7 +429,11 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={save.isPending}>
+            <Button
+              variant="secondary"
+              onClick={() => setDialogOpen(false)}
+              disabled={save.isPending}
+            >
               Batal
             </Button>
             <Button onClick={submit} disabled={save.isPending}>
@@ -432,8 +452,8 @@ export function EmployeesTab({ canEdit }: { canEdit: boolean }) {
         title="Nonaktifkan data pegawai?"
         description={
           <>
-            <strong>{deactivateTarget?.nama}</strong> tidak akan muncul pada pencarian personel. Riwayat surat
-            lama tetap utuh.
+            <strong>{deactivateTarget?.nama}</strong> tidak akan muncul pada pencarian personel.
+            Riwayat surat lama tetap utuh.
           </>
         }
         confirmLabel="Nonaktifkan"

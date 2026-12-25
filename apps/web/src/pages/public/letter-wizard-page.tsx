@@ -4,8 +4,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileSignature,
-  FileText,
-  Layers,
   Loader2,
   Pencil,
   RotateCcw,
@@ -13,13 +11,14 @@ import {
   UserCheck,
 } from 'lucide-react';
 import * as React from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { ErrorBlock, LoadingBlock } from '@/components/status-badges';
 import { ApiError, errorMessage, fieldErrors, generateLetter, request, saveBlob } from '@/lib/api';
-import { categoryLabel, todayIso } from '@/lib/format';
+import { todayIso } from '@/lib/format';
 import type {
   LetterField,
   LetterPayload,
@@ -55,11 +54,12 @@ function initialValues(template: LetterTemplate, staff: boolean): Record<string,
 }
 
 export function LetterWizardPage() {
-  const { isStaff, isAdmin } = useSession();
+  const { isStaff, isAdmin, loading } = useSession();
   const queryClient = useQueryClient();
 
   const [step, setStep] = React.useState<Step>(1);
-  const [category, setCategory] = React.useState<'GURU' | 'MURID' | 'UMUM'>('GURU');
+  const [chosenCategory, setCategory] = React.useState<LetterTemplate['category'] | null>(null);
+  const category = chosenCategory ?? (isStaff ? 'GURU' : 'UMUM');
   const [template, setTemplate] = React.useState<LetterTemplate | null>(null);
   const [people, setPeople] = React.useState<PersonSearchResult[]>([]);
   const [values, setValues] = React.useState<Record<string, string>>({});
@@ -70,15 +70,20 @@ export function LetterWizardPage() {
   const [summaryOpen, setSummaryOpen] = React.useState(false);
   const [generating, setGenerating] = React.useState<'docx' | 'pdf' | null>(null);
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
-  const [generated, setGenerated] = React.useState<{ number: string; letterId: string } | null>(null);
+  const [generated, setGenerated] = React.useState<{ number: string; letterId: string } | null>(
+    null,
+  );
   const [resetOpen, setResetOpen] = React.useState(false);
 
   const typesQuery = useQuery({
-    queryKey: ['letter-types', isStaff ? 'staff' : 'public'],
+    enabled: !loading,
+    queryKey: ['letter-types', isAdmin ? 'admin' : isStaff ? 'staff' : 'public'],
     queryFn: () => request<LetterTypesResponse>('/letters/types'),
   });
 
   const fields = React.useMemo<LetterField[]>(() => template?.fields ?? [], [template]);
+  const available = typesQuery.data?.items ?? [];
+  const officeOnly = !isStaff && category !== 'UMUM';
   const publicDisabled = !isStaff && typesQuery.data?.publicGenerationEnabled === false;
 
   const previewMutation = useMutation({
@@ -86,7 +91,10 @@ export function LetterWizardPage() {
       request<LetterPreview>('/letters/preview', { method: 'POST', body }),
   });
 
+  // Ignore responses from an earlier edit or a step the user has left.
+  const previewRevision = React.useRef(0);
   const invalidateSummary = React.useCallback(() => {
+    previewRevision.current++;
     setRequestId(null);
     setPreview(null);
     setGenerated(null);
@@ -109,6 +117,15 @@ export function LetterWizardPage() {
   };
 
   const selectTemplate = (nextTemplate: LetterTemplate) => {
+    if (template?.id === nextTemplate.id) return;
+    if (
+      template &&
+      (people.length ||
+        generated ||
+        JSON.stringify(values) !== JSON.stringify(initialValues(template, isStaff))) &&
+      !window.confirm('Mengganti jenis surat akan menghapus isian saat ini. Lanjutkan?')
+    )
+      return;
     setTemplate(nextTemplate);
     setCategory(nextTemplate.category);
     setValues(initialValues(nextTemplate, isStaff));
@@ -167,7 +184,8 @@ export function LetterWizardPage() {
     const fieldValues: Record<string, string> = {};
     for (const [name, value] of Object.entries(values)) {
       // Field yang dikelola sistem dikirim lewat properti khusus, bukan di dalam `fields`.
-      if (name === 'kode_arsip' || name === 'nomor_surat_custom' || name === 'tanggal_surat') continue;
+      if (name === 'kode_arsip' || name === 'nomor_surat_custom' || name === 'tanggal_surat')
+        continue;
       fieldValues[name] = value;
     }
     const payload: LetterPayload = {
@@ -197,13 +215,16 @@ export function LetterWizardPage() {
     }
     setErrors({});
     setFormError(null);
+    const revision = ++previewRevision.current;
     try {
       const result = await previewMutation.mutateAsync(buildPayload());
+      if (revision !== previewRevision.current) return;
       setPreview(result);
       setRequestId((current) => current ?? newRequestId());
       setStep(4);
       setSummaryOpen(true);
     } catch (error) {
+      if (revision !== previewRevision.current) return;
       setErrors(fieldErrors(error));
       setFormError(errorMessage(error));
     }
@@ -211,11 +232,11 @@ export function LetterWizardPage() {
 
   const handlePrimary = async () => {
     if (publicDisabled) {
-      setFormError('Pembuatan surat publik sedang dinonaktifkan. Silakan masuk sebagai staf TU.');
+      setFormError('Pembuatan surat publik sedang dinonaktifkan. Silakan hubungi Tata Usaha.');
       return;
     }
     if (step === 1) {
-      if (!template) {
+      if (!template || template.category !== category) {
         setFormError('Pilih salah satu template surat terlebih dahulu.');
         return;
       }
@@ -264,18 +285,8 @@ export function LetterWizardPage() {
       generateLetter({ ...buildPayload(), requestId: rid, output: format });
 
     try {
-      let result;
-      try {
-        result = await attempt(id);
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409 && /berubah/i.test(error.message)) {
-          const retryId = newRequestId();
-          setRequestId(retryId);
-          result = await attempt(retryId);
-        } else {
-          throw error;
-        }
-      }
+      // Jangan mengalokasikan nomor kedua saat data master berubah.
+      const result = await attempt(id);
       saveBlob(result.blob, result.filename);
       setGenerated({ number: result.letterNumber, letterId: result.letterId });
       toast.success(
@@ -287,9 +298,7 @@ export function LetterWizardPage() {
       void queryClient.invalidateQueries({ queryKey: ['archives'] });
     } catch (error) {
       const message =
-        error instanceof ApiError && error.status === 503
-          ? error.message
-          : errorMessage(error);
+        error instanceof ApiError && error.status === 503 ? error.message : errorMessage(error);
       setDownloadError(message);
       toast.error('Dokumen belum dapat diunduh.', { description: message });
     } finally {
@@ -298,11 +307,14 @@ export function LetterWizardPage() {
   };
 
   const hasData =
-    !!template || people.length > 0 || Object.values(values).some((value) => value.trim().length > 0);
+    !!template ||
+    people.length > 0 ||
+    Object.values(values).some((value) => value.trim().length > 0);
 
   const reset = () => {
+    previewRevision.current++;
     setStep(1);
-    setCategory('GURU');
+    setCategory(null);
     setTemplate(null);
     setPeople([]);
     setValues({});
@@ -323,6 +335,7 @@ export function LetterWizardPage() {
   };
 
   const goToStep = (target: number) => {
+    if (target !== step) previewRevision.current++;
     if (target === 1) {
       setStep(1);
       return;
@@ -342,7 +355,7 @@ export function LetterWizardPage() {
 
   const primaryLabel =
     step === 1
-      ? template?.personMode === 'NONE'
+      ? !isStaff || template?.personMode === 'NONE'
         ? 'Lanjut ke Isi Detail'
         : 'Lanjut ke Cari Personel'
       : step === 2
@@ -362,92 +375,67 @@ export function LetterWizardPage() {
       <ClipboardCheck className="h-4 w-4" />
     );
 
-  return (
-    <div>
-      <section className="relative overflow-hidden rounded-2xl border border-brand-border bg-[linear-gradient(135deg,#eff6ff_0%,#ffffff_55%,#f5f3ff_100%)] p-5 shadow-card sm:p-7">
-        <div className="relative z-10 max-w-2xl">
-          <Badge variant="brand">
-            <FileSignature className="h-3 w-3" /> SIPENA · SMAN 2 Wonosari
-          </Badge>
-          <h1 className="mt-3 text-2xl font-extrabold leading-tight tracking-tight text-ink sm:text-3xl">
-            Buat surat resmi sekolah lebih cepat dan rapi.
-          </h1>
-          <p className="mt-2 max-w-xl text-sm text-ink-secondary">
-            Pilih template resmi SMAN 2 Wonosari, lengkapi data, lalu unduh dokumen Word atau PDF dalam satu
-            alur yang terarah.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-4 text-sm">
-            <div>
-              <strong className="block text-lg font-extrabold tabular-nums text-brand">
-                {typesQuery.data?.items.length ?? '—'}
-              </strong>
-              <span className="text-xs text-ink-muted">Template surat</span>
-            </div>
-            <div>
-              <strong className="block text-lg font-extrabold tabular-nums text-brand">3</strong>
-              <span className="text-xs text-ink-muted">Kategori layanan</span>
-            </div>
-            <div>
-              <strong className="block text-lg font-extrabold tabular-nums text-brand">2</strong>
-              <span className="text-xs text-ink-muted">Format unduhan</span>
-            </div>
-          </div>
-        </div>
-        <div className="pointer-events-none absolute -right-8 top-1/2 hidden -translate-y-1/2 rotate-3 lg:block" aria-hidden="true">
-          <div className="w-52 rounded-xl border border-line bg-white p-4 shadow-float">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand">
-                <FileText className="h-4 w-4" />
-              </span>
-              <span className="space-y-1">
-                <span className="block h-1.5 w-20 rounded bg-line" />
-                <span className="block h-1.5 w-12 rounded bg-line" />
-              </span>
-            </div>
-            <div className="mt-3 space-y-1.5">
-              <span className="block h-1.5 w-full rounded bg-muted" />
-              <span className="block h-1.5 w-4/5 rounded bg-muted" />
-              <span className="block h-1.5 w-2/3 rounded bg-muted" />
-            </div>
-            <div className="mt-4 flex items-center justify-between">
-              <span className="rounded-full bg-emerald-soft px-2 py-0.5 text-[10px] font-bold uppercase text-emerald">
-                Siap unduh
-              </span>
-              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white">
-                <ArrowRight className="h-3 w-3" />
-              </span>
-            </div>
-          </div>
+  React.useEffect(() => {
+    if (step < 2 || generated) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [step, generated]);
+
+  if (loading || typesQuery.isLoading) return <LoadingBlock label="Memuat layanan surat..." />;
+  if (publicDisabled)
+    return (
+      <section className="mx-auto my-8 max-w-2xl rounded-xl border border-line bg-card p-6 sm:p-10">
+        <FileSignature className="mb-5 h-8 w-8 text-brand" />
+        <h1 className="text-2xl font-bold">Layanan surat SMAN 2 Wonosari</h1>
+        <p className="my-4 text-ink-secondary">
+          Pembuatan surat dilayani oleh Tata Usaha. Sampaikan jenis surat, tujuan, dan tanggal yang
+          diperlukan kepada petugas sekolah.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild>
+            <Link to="/panduan">Baca panduan</Link>
+          </Button>
         </div>
       </section>
+    );
+  return (
+    <div>
+      <section className="letter-banner relative isolate overflow-hidden rounded-t-2xl sipena-blue px-5 py-6 text-white sm:px-8 lg:pr-[35%]">
+        <img src="/sekolah.svg" alt="" className="absolute inset-y-0 right-[2%] -z-10 hidden h-full w-[33%] object-contain object-bottom lg:block" />
+        <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-[clamp(1.65rem,2.4vw,2.25rem)]">
+          Layanan surat sekolah
+        </h1>
+        <p className="mt-1 text-sm leading-relaxed text-blue-50">
+          {isStaff
+            ? 'Pilih jenis surat, lengkapi data, lalu periksa ringkasan sebelum mengunduh.'
+            : 'Buat surat umum secara mandiri atau lihat layanan Tata Usaha untuk guru dan siswa.'}
+        </p>
+      </section>
 
-      <div className="mt-4">
+      <div className="rounded-b-2xl border border-line bg-white shadow-card">
         <WizardStepper
           current={step}
           reachable={(target) =>
             target === 1 ||
-            (!!template && target === 2 && template.personMode !== 'NONE') ||
-            (!!template && target === 3) ||
-            (!!preview && target === 4)
+            (!officeOnly && template?.category === category &&
+              ((!!template && target === 2 && template.personMode !== 'NONE') ||
+                (!!template && target === 3) ||
+                (!!preview && target === 4)))
           }
           onSelect={goToStep}
         />
       </div>
 
-      {publicDisabled ? (
-        <p className="mt-4 rounded-xl border border-amber-border bg-amber-soft px-4 py-3 text-[13px] font-medium text-amber">
-          Pembuatan surat publik sedang dinonaktifkan oleh admin TU. Silakan masuk sebagai staf untuk
-          melanjutkan.
-        </p>
-      ) : null}
-
-      <section className="mt-4 rounded-xl border border-line bg-card shadow-card">
+      <section aria-label={stepTitle} className={step === 1 ? 'letter-catalog' : 'letter-panel mt-3 rounded-xl border border-line bg-card shadow-card'}>
+        {step !== 1 && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand">
-              {step === 1 ? (
-                <Layers className="h-4 w-4" />
-              ) : step === 2 ? (
+              {step === 2 ? (
                 <Search className="h-4 w-4" />
               ) : step === 3 ? (
                 <Pencil className="h-4 w-4" />
@@ -455,18 +443,17 @@ export function LetterWizardPage() {
                 <ClipboardCheck className="h-4 w-4" />
               )}
             </span>
-            <h2 className="text-sm font-bold text-ink sm:text-[15px]">{stepTitle}</h2>
+            <h2 className="text-base font-bold tracking-tight text-ink sm:text-lg">{stepTitle}</h2>
           </div>
-          <Badge variant={template ? 'brand' : 'neutral'}>
-            {template ? template.label : `Kategori: ${categoryLabel(category)}`}
-          </Badge>
+          {template && template.category === category && <Badge variant="brand">{template.label}</Badge>}
         </div>
 
-        <div className="p-4 sm:p-5">
+        )}
+        <div className={step === 1 ? undefined : 'p-3 sm:p-4'}>
           {formError ? (
             <p
               role="alert"
-              className="mb-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] font-medium text-crimson"
+              className="mb-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-sm font-medium text-crimson"
             >
               {formError}
             </p>
@@ -483,17 +470,21 @@ export function LetterWizardPage() {
 
           {typesQuery.isSuccess && step === 1 ? (
             <TemplateGallery
-              templates={typesQuery.data.items}
+              templates={available}
+              isStaff={isStaff}
               selectedKey={template?.key ?? null}
               category={category}
-              onCategoryChange={setCategory}
+              onCategoryChange={(next) => {
+                setCategory(next);
+                setFormError(null);
+              }}
               onSelect={selectTemplate}
             />
           ) : null}
 
           {step === 2 && template ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-sm">
                 <span className="flex items-center gap-1.5 text-ink-secondary">
                   <FileSignature className="h-4 w-4 text-brand" /> Surat terpilih:{' '}
                   <strong className="text-ink">{template.label}</strong>
@@ -520,7 +511,7 @@ export function LetterWizardPage() {
 
           {step === 3 && template ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[13px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-sm">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-secondary">
                   <span className="flex items-center gap-1.5">
                     <FileSignature className="h-4 w-4 text-brand" /> Surat:{' '}
@@ -541,14 +532,19 @@ export function LetterWizardPage() {
                   <button
                     type="button"
                     className="inline-flex items-center gap-1 text-xs font-bold text-brand hover:underline"
-                    onClick={() => setStep(2)}
+                    onClick={() => goToStep(2)}
                   >
                     <Pencil className="h-3.5 w-3.5" /> Ganti Personel
                   </button>
                 ) : null}
               </div>
 
-              <DynamicFields fields={fields} values={values} errors={errors} onChange={updateField} />
+              <DynamicFields
+                fields={fields}
+                values={values}
+                errors={errors}
+                onChange={updateField}
+              />
             </div>
           ) : null}
 
@@ -559,9 +555,9 @@ export function LetterWizardPage() {
               </span>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-bold text-ink">Ringkasan data siap diperiksa</h3>
-                <p className="mt-0.5 text-[13px] text-ink-secondary">
-                  Ringkasan memeriksa data yang akan dimasukkan ke template. Dokumen final dapat diunduh
-                  sebagai Word atau PDF.
+                <p className="mt-0.5 text-sm text-ink-secondary">
+                  Ringkasan memeriksa data yang akan dimasukkan ke template. Dokumen final dapat
+                  diunduh sebagai Word atau PDF.
                 </p>
               </div>
               <Button variant="secondary" onClick={() => setSummaryOpen(true)} disabled={!preview}>
@@ -572,27 +568,30 @@ export function LetterWizardPage() {
         </div>
       </section>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-card px-4 py-3 shadow-card">
-        <Button variant="ghost" size="sm" onClick={requestReset}>
-          <RotateCcw className="h-4 w-4" /> Reset Form
-        </Button>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={requestReset}>
-            Batal
+      {!officeOnly && (
+        <div className="letter-actions mt-4 flex flex-wrap items-center justify-between gap-3">
+          <Button variant="ghost" size="sm" onClick={requestReset}>
+            <RotateCcw className="h-4 w-4" /> Reset Form
           </Button>
-          <Button
-            onClick={() => void handlePrimary()}
-            disabled={publicDisabled || previewMutation.isPending}
-          >
-            {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : primaryIcon}
-            {primaryLabel}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {step !== 1 && (
+              <Button variant="secondary" onClick={requestReset}>Batal</Button>
+            )}
+            <Button
+              onClick={() => void handlePrimary()}
+              disabled={publicDisabled || previewMutation.isPending || !template || template.category !== category}
+            >
+              {previewMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : primaryIcon}
+              {primaryLabel}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <SummaryDialog
         open={summaryOpen}
         onOpenChange={(open) => {
+          if (generating && !open) return;
           setSummaryOpen(open);
           if (!open) setDownloadError(null);
         }}

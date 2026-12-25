@@ -1,8 +1,8 @@
-import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class NeonAiChatDto {
   @IsString()
-  @MinLength(1)
+  @Matches(/\S/)
   @MaxLength(4000)
   prompt!: string;
 
@@ -15,6 +15,6 @@ export class NeonAiChatDto {
 export class NeonRealtimeQueryDto {
   @IsOptional()
   @IsString()
-  @Matches(/^\d{1,2}$/, { message: 'limit harus berupa angka 1-50' })
+  @Matches(/^(?:[1-9]|[1-4]\d|50)$/, { message: 'limit harus berupa angka 1-50' })
   limit?: string;
 }

@@ -12,6 +12,7 @@ import {
   type RealtimeDirectServer,
 } from '@neon/realtime';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { PublicServiceUnavailableException } from '../../common/http/service-unavailable.exception';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../database/prisma.service';
 import { NeonAiChatDto } from './dto/neon.dto';
@@ -28,7 +29,6 @@ interface AiModelsResponse {
     id?: string;
     enabled?: boolean;
     unavailable_reason?: string;
-    recovery_url?: string;
   }>;
 }
 
@@ -37,13 +37,9 @@ interface AiChatResponse {
   choices?: Array<{ message?: { content?: string | null } }>;
   usage?: unknown;
   error?: {
-    message?: string;
     unavailable_reason?: string;
-    recovery_url?: string;
   };
   unavailable_reason?: string;
-  recovery_url?: string;
-  message?: string;
 }
 
 export interface SealedLettersQuery {
@@ -76,15 +72,14 @@ export class NeonService implements OnModuleDestroy {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
       return { ok: true, latencyMs: Date.now() - startedAt };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : 'Koneksi Postgres gagal',
+        error: 'Koneksi Postgres gagal',
       };
     }
   }
-
 
   private async probeAuth(): Promise<ProbeResult> {
     const baseUrl = this.config.neonAuthBaseUrl;
@@ -95,12 +90,14 @@ export class NeonService implements OnModuleDestroy {
     const startedAt = Date.now();
     try {
       const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/get-session`, {
+        redirect: 'error',
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
       if (!response.ok && response.status !== 401) {
         throw new Error(`Neon Auth merespons HTTP ${response.status}`);
       }
       const jwksResponse = await fetch(jwksUrl, {
+        redirect: 'error',
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
       if (!jwksResponse.ok) {
@@ -111,11 +108,11 @@ export class NeonService implements OnModuleDestroy {
         throw new Error('JWKS Neon Auth tidak memuat kunci');
       }
       return { ok: true, latencyMs: Date.now() - startedAt, jwksKeys: jwks.keys.length };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : 'Neon Auth tidak dapat dijangkau',
+        error: 'Neon Auth tidak dapat dijangkau',
       };
     }
   }
@@ -126,27 +123,26 @@ export class NeonService implements OnModuleDestroy {
       return {
         ok: false,
         latencyMs: 0,
-        url: null,
         error: 'URL Neon Function belum dapat dibentuk dari environment',
       };
     }
     const startedAt = Date.now();
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
-      const body = (await response.text()).trim();
+      const response = await fetch(url, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+      await response.body?.cancel();
       if (!response.ok) throw new Error(`Function merespons HTTP ${response.status}`);
       return {
         ok: true,
         latencyMs: Date.now() - startedAt,
-        url,
-        response: body.slice(0, 120),
       };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        url,
-        error: error instanceof Error ? error.message : 'Function tidak dapat dijangkau',
+        error: 'Function tidak dapat dijangkau',
       };
     }
   }
@@ -161,6 +157,7 @@ export class NeonService implements OnModuleDestroy {
     try {
       const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/v1/models`, {
         headers: { Authorization: `Bearer ${token}` },
+        redirect: 'error',
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`AI Gateway merespons HTTP ${response.status}`);
@@ -168,20 +165,18 @@ export class NeonService implements OnModuleDestroy {
       const models = payload.data ?? [];
       const enabled = models.filter((model) => model.enabled).length;
       const unavailableReason = models.find((model) => !model.enabled)?.unavailable_reason ?? null;
-      const recoveryUrl = models.find((model) => !model.enabled)?.recovery_url ?? null;
       return {
         ok: true,
         latencyMs: Date.now() - startedAt,
         totalModels: models.length,
         enabledModels: enabled,
-        unavailableReason,
-        recoveryUrl,
+        unavailableReason: unavailableReason === 'paid_plan_required' ? unavailableReason : null,
       };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : 'AI Gateway tidak dapat dijangkau',
+        error: 'AI Gateway tidak dapat dijangkau',
       };
     }
   }
@@ -199,11 +194,11 @@ export class NeonService implements OnModuleDestroy {
       } finally {
         subscription.unsubscribe();
       }
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : 'Langganan Realtime gagal',
+        error: 'Langganan Realtime gagal',
       };
     }
   }
@@ -214,7 +209,6 @@ export class NeonService implements OnModuleDestroy {
       getSnapshot(): {
         status: string;
         data?: readonly unknown[];
-        error?: { message: string };
       };
     },
     startedAt: number,
@@ -229,8 +223,7 @@ export class NeonService implements OnModuleDestroy {
     }
     const snapshot = subscription.getSnapshot();
     if (snapshot.status !== 'live') {
-      const detail = snapshot.status === 'error' && snapshot.error ? `: ${snapshot.error.message}` : '';
-      throw new Error(`Langganan Realtime berstatus ${snapshot.status}${detail}`);
+      throw new Error('Langganan Realtime belum siap');
     }
     return {
       ok: true,
@@ -275,10 +268,11 @@ export class NeonService implements OnModuleDestroy {
           model,
           messages: [{ role: 'user', content: dto.prompt }],
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(30_000),
       });
-    } catch (error) {
-      this.logger.warn(`AI Gateway tidak dapat dihubungi: ${error instanceof Error ? error.message : 'unknown'}`);
+    } catch {
+      this.logger.warn('AI Gateway tidak dapat dihubungi');
       throw new ServiceUnavailableException('Neon AI Gateway tidak dapat dihubungi');
     }
 
@@ -291,27 +285,11 @@ export class NeonService implements OnModuleDestroy {
     }
 
     if (!response.ok) {
-      const reason =
-        payload.error?.unavailable_reason ?? payload.unavailable_reason ?? null;
-      const recoveryUrl = payload.error?.recovery_url ?? payload.recovery_url ?? null;
-      const upstreamMessage =
-        payload.error?.message ?? payload.message ?? `HTTP ${response.status}`;
-      let message = `Neon AI Gateway menolak permintaan (${response.status}): ${upstreamMessage}`;
+      const reason = payload.error?.unavailable_reason ?? payload.unavailable_reason ?? null;
       if (reason === 'paid_plan_required') {
-        message =
-          'Neon AI Gateway belum dapat memakai model karena akun belum memiliki kredit AI Gateway (paid_plan_required). Tambahkan kartu dan beli kredit di halaman Billing Neon.';
+        throw new PublicServiceUnavailableException('paid_plan_required');
       }
-      if (recoveryUrl) message += ` Billing: ${recoveryUrl}`;
-      throw new ServiceUnavailableException({
-        message,
-        error: 'Neon AI Gateway tidak tersedia',
-        details: {
-          model,
-          upstreamStatus: response.status,
-          reason,
-          recoveryUrl,
-        },
-      });
+      throw new ServiceUnavailableException();
     }
 
     return {
@@ -339,6 +317,7 @@ export class NeonService implements OnModuleDestroy {
       const { payload } = await jwtVerify(token, this.getJwks(jwksUrl), {
         issuer: origin,
         audience: origin,
+        requiredClaims: ['sub', 'exp'],
       });
       return {
         valid: true,

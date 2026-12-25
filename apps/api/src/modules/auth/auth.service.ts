@@ -1,6 +1,5 @@
 import {
   Injectable,
-  Logger,
   UnauthorizedException,
   BadRequestException,
   NotFoundException,
@@ -8,8 +7,9 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { User } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { randomBytes, timingSafeEqual } from 'crypto';
+import { randomBytes } from 'crypto';
 import { Response } from 'express';
+import { issueCsrf, validCsrf } from '../../common/security/csrf';
 import { PrismaService } from '../../database/prisma.service';
 import { AppConfigService } from '../../config/app-config.service';
 import { AuditService } from '../audit-logs/audit.service';
@@ -35,7 +35,6 @@ export interface SessionUser {
 
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
   private dummyHashPromise?: Promise<string>;
 
   constructor(
@@ -52,10 +51,6 @@ export class AuthService {
   private dummyHash(): Promise<string> {
     this.dummyHashPromise ??= AuthService.hashPassword(randomBytes(24).toString('hex'));
     return this.dummyHashPromise;
-  }
-
-  private issueCsrfToken(): string {
-    return randomBytes(32).toString('hex');
   }
 
   private cookieOptions(maxAgeMs: number) {
@@ -82,8 +77,10 @@ export class AuthService {
     response.clearCookie(CSRF_COOKIE, { path: '/' });
   }
 
-  ensureCsrfCookie(response: Response, existing?: string): string {
-    const token = existing || this.issueCsrfToken();
+  ensureCsrfCookie(response: Response, existing: unknown, session: unknown): string {
+    const token = validCsrf(this.config.jwtSecret, session, existing)
+      ? existing
+      : issueCsrf(this.config.jwtSecret, session);
     response.cookie(CSRF_COOKIE, token, {
       ...this.cookieOptions(this.config.sessionTtlHours * 60 * 60 * 1000),
       httpOnly: false,
@@ -150,11 +147,11 @@ export class AuthService {
       data: { lastLoginAt: new Date() },
     });
 
-    const csrfToken = this.issueCsrfToken();
     const token = await this.jwt.signAsync(
       { sub: user.id, username: user.username, role: user.role, tv: user.tokenVersion },
       { expiresIn: `${this.config.sessionTtlHours}h` },
     );
+    const csrfToken = issueCsrf(this.config.jwtSecret, token);
     this.setSessionCookies(response, token, csrfToken);
 
     await this.audit.record({
@@ -190,6 +187,10 @@ export class AuthService {
   ): Promise<{ ok: true }> {
     this.clearSessionCookies(response);
     if (user) {
+      await this.prisma.user.updateMany({
+        where: { id: user.id, tokenVersion: user.tokenVersion },
+        data: { tokenVersion: { increment: 1 } },
+      });
       await this.audit.record({
         actor: user,
         action: AUDIT_ACTIONS.AUTH_LOGOUT,
@@ -221,8 +222,8 @@ export class AuthService {
       throw new BadRequestException('Password baru harus berbeda dari password saat ini');
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
+    const changed = await this.prisma.user.updateMany({
+      where: { id: user.id, tokenVersion: user.tokenVersion, active: true },
       data: {
         passwordHash: await AuthService.hashPassword(dto.newPassword),
         mustChangePassword: false,
@@ -230,6 +231,7 @@ export class AuthService {
       },
     });
 
+    if (!changed.count) throw new UnauthorizedException('Sesi sudah berakhir');
     await this.audit.record({
       actor: user,
       action: AUDIT_ACTIONS.AUTH_PASSWORD_CHANGED,
@@ -240,12 +242,5 @@ export class AuthService {
     });
 
     return { ok: true, reauthRequired: true };
-  }
-
-  verifyCsrf(cookieToken: string | undefined, headerToken: string | undefined): boolean {
-    if (!cookieToken || !headerToken) return false;
-    const a = Buffer.from(cookieToken);
-    const b = Buffer.from(headerToken);
-    return a.length === b.length && timingSafeEqual(a, b);
   }
 }

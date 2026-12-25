@@ -44,7 +44,11 @@ export function UsersPage() {
   const debouncedQ = useDebouncedValue(q);
 
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [createForm, setCreateForm] = React.useState<{ username: string; password: string; role: Role }>({
+  const [createForm, setCreateForm] = React.useState<{
+    username: string;
+    password: string;
+    role: Role;
+  }>({
     username: '',
     password: '',
     role: 'OPERATOR',
@@ -150,7 +154,8 @@ export function UsersPage() {
       setDeactivateTarget(null);
       invalidate();
     },
-    onError: (error) => toast.error('Gagal menonaktifkan akun.', { description: errorMessage(error) }),
+    onError: (error) =>
+      toast.error('Gagal menonaktifkan akun.', { description: errorMessage(error) }),
   });
 
   const openCreate = () => {
@@ -270,10 +275,16 @@ export function UsersPage() {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Data pengguna belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Data pengguna belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
-          <EmptyState title="Belum ada pengguna" description="Tambahkan akun administrator atau operator." />
+          <EmptyState
+            title="Belum ada pengguna"
+            description="Tambahkan akun administrator atau operator."
+          />
         ) : (
           <>
             <TableWrapper>
@@ -291,18 +302,23 @@ export function UsersPage() {
                 <TBody>
                   {query.data.items.map((account) => (
                     <TR key={account.id}>
-                      <TD>
-                        <span className="font-semibold text-ink">{account.username}</span>
+                      <TD data-label="Username">
+                        <span className="inline-flex max-w-full items-center gap-2 align-middle font-semibold text-ink">
+                          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-bold text-brand">
+                            {account.username.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="[overflow-wrap:anywhere]">{account.username}</span>
+                        </span>
                         {isSelf(account) ? (
                           <span className="ml-2 rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-bold text-brand">
                             Anda
                           </span>
                         ) : null}
                       </TD>
-                      <TD>
+                      <TD data-label="Peran">
                         <RoleBadge role={account.role} />
                       </TD>
-                      <TD>
+                      <TD data-label="Status">
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={account.active ? 'success' : 'warning'}>
                             {account.active ? 'Aktif' : 'Nonaktif'}
@@ -312,16 +328,22 @@ export function UsersPage() {
                           ) : null}
                         </div>
                       </TD>
-                      <TD className="whitespace-nowrap text-[12px] text-ink-muted">
+                      <TD
+                        data-label="Login Terakhir"
+                        className="whitespace-nowrap text-[12px] text-ink-muted"
+                      >
                         {account.lastLoginDisplay ?? 'Belum pernah'}
                       </TD>
-                      <TD className="whitespace-nowrap text-[12px] text-ink-muted">
+                      <TD
+                        data-label="Dibuat"
+                        className="whitespace-nowrap text-[12px] text-ink-muted"
+                      >
                         {new Date(account.createdAt).toLocaleDateString('id-ID', {
                           dateStyle: 'medium',
                           timeZone: 'Asia/Jakarta',
                         })}
                       </TD>
-                      <TD>
+                      <TD data-label="Aksi">
                         <div className="flex flex-wrap items-center justify-end gap-1">
                           <Button variant="secondary" size="sm" onClick={() => openEdit(account)}>
                             <Pencil className="h-3.5 w-3.5" /> Ubah
@@ -367,7 +389,10 @@ export function UsersPage() {
           </DialogHeader>
           <DialogBody className="space-y-4">
             {createServerError ? (
-              <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+              <p
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+              >
                 {createServerError}
               </p>
             ) : null}
@@ -414,10 +439,16 @@ export function UsersPage() {
                   Acak
                 </Button>
               </div>
-              <FieldHint>Minimal 12 karakter, mengandung huruf dan angka. Wajib diganti saat login pertama.</FieldHint>
+              <FieldHint>
+                Minimal 12 karakter, mengandung huruf dan angka. Wajib diganti saat login pertama.
+              </FieldHint>
               <FieldError>{createErrors.password}</FieldError>
             </div>
             <div>
+              <p className="text-sm text-ink-secondary">
+                Operator membuat dan meninjau surat. Administrator juga mengelola pengguna,
+                template, arsip, pembatalan dan log audit.
+              </p>
               <Label htmlFor="new-role" required>
                 Peran
               </Label>
@@ -434,7 +465,11 @@ export function UsersPage() {
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)} disabled={createMutation.isPending}>
+            <Button
+              variant="secondary"
+              onClick={() => setCreateOpen(false)}
+              disabled={createMutation.isPending}
+            >
               Batal
             </Button>
             <Button onClick={submitCreate} disabled={createMutation.isPending}>
@@ -455,13 +490,16 @@ export function UsersPage() {
           <DialogHeader>
             <DialogTitle>Ubah Pengguna</DialogTitle>
             <DialogDescription>
-              {editTarget ? `Akun ${editTarget.username}` : ''}. Perubahan peran atau penonaktifan langsung
-              mengakhiri sesi pengguna.
+              {editTarget ? `Akun ${editTarget.username}` : ''}. Perubahan peran atau penonaktifan
+              langsung mengakhiri sesi pengguna.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
             {editError ? (
-              <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+              <p
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+              >
                 {editError}
               </p>
             ) : null}
@@ -503,6 +541,19 @@ export function UsersPage() {
               disabled={updateMutation.isPending}
               onClick={() => {
                 if (!editTarget) return;
+                if (
+                  (editTarget.role !== editForm.role || (editTarget.active && !editForm.active)) &&
+                  !window.confirm(
+                    'Ubah akses ' +
+                      editTarget.username +
+                      ' menjadi ' +
+                      editForm.role +
+                      ' (' +
+                      (editForm.active ? 'aktif' : 'nonaktif') +
+                      ')? Semua sesi akun ini akan berakhir.',
+                  )
+                )
+                  return;
                 setEditError(null);
                 updateMutation.mutate({
                   id: editTarget.id,
@@ -528,8 +579,8 @@ export function UsersPage() {
           <DialogHeader>
             <DialogTitle>Reset Password</DialogTitle>
             <DialogDescription>
-              {resetTarget ? `Akun ${resetTarget.username}` : ''}. Kosongkan isian untuk membuat password
-              sementara acak yang ditampilkan satu kali.
+              {resetTarget ? `Akun ${resetTarget.username}` : ''}. Kosongkan isian untuk membuat
+              password sementara acak yang ditampilkan satu kali.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
@@ -557,8 +608,8 @@ export function UsersPage() {
               <FieldError>{resetError}</FieldError>
             </div>
             <p className="rounded-lg border border-amber-border bg-amber-soft px-3 py-2 text-xs text-amber">
-              Reset password mengakhiri semua sesi aktif pengguna dan mewajibkan ganti password saat login
-              berikutnya.
+              Reset password mengakhiri semua sesi aktif pengguna dan mewajibkan ganti password saat
+              login berikutnya.
             </p>
           </DialogBody>
           <DialogFooter>
@@ -596,8 +647,8 @@ export function UsersPage() {
           <DialogHeader>
             <DialogTitle>Password Sementara Baru</DialogTitle>
             <DialogDescription>
-              Password ini hanya ditampilkan satu kali. Salin dan serahkan kepada pengguna melalui saluran
-              aman.
+              Password ini hanya ditampilkan satu kali. Salin dan serahkan kepada pengguna melalui
+              saluran aman.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-3">
@@ -613,7 +664,9 @@ export function UsersPage() {
                   <span className="block text-[11px] font-bold uppercase tracking-wide text-emerald">
                     Password sementara
                   </span>
-                  <strong className="break-all font-mono text-ink">{temporaryResult.password}</strong>
+                  <strong className="break-all font-mono text-ink">
+                    {temporaryResult.password}
+                  </strong>
                 </div>
               </>
             ) : null}
@@ -638,8 +691,8 @@ export function UsersPage() {
         title="Nonaktifkan akun pengguna?"
         description={
           <>
-            Akun <strong>{deactivateTarget?.username}</strong> tidak dapat masuk lagi dan semua sesinya
-            berakhir. Riwayat aktivitas tetap tersimpan.
+            Akun <strong>{deactivateTarget?.username}</strong> tidak dapat masuk lagi dan semua
+            sesinya berakhir. Riwayat aktivitas tetap tersimpan.
           </>
         }
         confirmLabel="Nonaktifkan"

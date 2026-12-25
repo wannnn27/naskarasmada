@@ -2,13 +2,13 @@
   "info": {
     "_postman_id": "5b6b7d4e-6f4c-4d9a-9a2f-sipena000002",
     "name": "SIPENA E-Surat — Manual QA",
-    "description": "Koleksi uji manual REST API SIPENA (NestJS + Prisma). Jalankan folder 00-Auth terlebih dahulu. Cookie sesi dan CSRF disimpan otomatis oleh cookie jar Postman; script pre-request mengambil token CSRF untuk setiap request non-GET.",
+    "description": "Jalankan folder 00 tanpa sesi di lingkungan uji dengan PUBLIC_LETTERS_ENABLED=1. Gunakan folder 01 untuk login sebelum menguji akses staf. Postman menyimpan cookie sesi dan memperbarui token CSRF untuk setiap operasi tulis.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     { "key": "baseUrl", "value": "http://localhost:3000" },
     { "key": "username", "value": "admin" },
-    { "key": "password", "value": "GANTI_DENGAN_PASSWORD_ADMIN" },
+    { "key": "password", "value": "" },
     { "key": "csrfToken", "value": "" },
     { "key": "letterId", "value": "" },
     { "key": "requestId", "value": "postman-{{$timestamp}}" },
@@ -188,12 +188,25 @@
           ]
         },
         {
-          "name": "Pencarian personel publik (guru)",
+          "name": "Pencarian personel tanpa login ditolak",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/public/search?q=Guru&kategori=guru&limit=5",
-            "description": "Hasil hanya memuat field aman (tanpa NIP/NIS lengkap)."
-          }
+            "description": "Endpoint pencarian memerlukan sesi ADMIN atau OPERATOR meskipun URL memakai prefiks public."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 tanpa sesi staf', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -244,10 +257,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('200 dan sesi admin', function () {",
+                  "pm.test('200 dan sesi staf', function () {",
                   "  pm.response.to.have.status(200);",
                   "  const body = pm.response.json();",
-                  "  pm.expect(body.user.username).to.eql(pm.collectionVariables.get('username'));",
+                  "  pm.expect(body.user.username).to.eql(pm.variables.get('username').trim().toLowerCase());",
                   "  if (body.csrfToken) pm.collectionVariables.set('csrfToken', body.csrfToken);",
                   "});"
                 ]
@@ -289,6 +302,28 @@
     {
       "name": "02 — Surat Staf & Arsip",
       "item": [
+        {
+          "name": "Pencarian personel setelah login staf",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/public/search?q=Guru&kategori=guru&limit=5",
+            "description": "Hanya gunakan data sintetis karena hasil pencarian memuat identitas personel."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 dengan daftar personel', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Riwayat surat (staf)",
           "request": {
@@ -368,7 +403,7 @@
           ]
         },
         {
-          "name": "Arsip — daftar berkas privat",
+          "name": "Arsip — daftar berkas privat (ADMIN)",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/archives?page=1&perPage=20"
@@ -466,7 +501,7 @@
                 { "key": "file", "type": "file", "src": [] }
               ]
             },
-            "description": "Pilih berkas DOCX sintetis dengan placeholder {nama}, {nomor_surat}, {tanggal_surat}. Template kustom membutuhkan minimal field nama (personMode SINGLE) atau people (MULTIPLE)."
+            "description": "Pilih DOCX sintetis untuk surat umum tanpa personel. Template wajib memuat placeholder {{ nomor_surat }} dan {{ tanggal_surat }}."
           }
         },
         {

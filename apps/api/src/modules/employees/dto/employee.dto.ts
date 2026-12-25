@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { ToBoolean } from '../../../common/dto/transforms';
 import {
   IsBoolean,
   IsIn,
@@ -9,12 +9,6 @@ import {
   MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
-
-const booleanTransform = ({ value }: { value: unknown }) => {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value === 'boolean') return value;
-  return ['1', 'true', 'yes'].includes(String(value).toLowerCase());
-};
 
 export class CreateEmployeeDto {
   @IsString()
@@ -38,7 +32,7 @@ export class CreateEmployeeDto {
   @IsOptional() @IsString() @MaxLength(120) kedudukan?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
@@ -58,7 +52,7 @@ export class UpdateEmployeeDto {
   @IsOptional() @IsString() @MaxLength(120) kedudukan?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
@@ -67,7 +61,7 @@ export class EmployeeQueryDto extends PaginationQueryDto {
   @IsOptional() @IsString() @MaxLength(100) q?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 
@@ -76,7 +70,6 @@ export class EmployeeQueryDto extends PaginationQueryDto {
   sortBy: 'nama' | 'nip' | 'jabatan' | 'createdAt' = 'nama';
 
   @IsOptional()
-  @Type(() => String)
   @IsIn(['asc', 'desc'])
   order: 'asc' | 'desc' = 'asc';
 }

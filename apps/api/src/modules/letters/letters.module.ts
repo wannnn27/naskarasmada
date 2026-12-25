@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { LettersController, PublicController } from './letters.controller';
+import { LettersController } from './letters.controller';
 import { LettersService } from './letters.service';
 import { LetterContextService } from './letter-context.service';
 import { NumberingService } from './numbering.service';
@@ -8,7 +8,7 @@ import { LetterTemplatesModule } from '../letter-templates/letter-templates.modu
 
 @Module({
   imports: [LetterTemplatesModule],
-  controllers: [LettersController, PublicController],
+  controllers: [LettersController],
   providers: [LettersService, LetterContextService, NumberingService, PdfService],
   exports: [LettersService, PdfService],
 })

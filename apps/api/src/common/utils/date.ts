@@ -1,10 +1,3 @@
-const WIB_DATE_FORMATTER = new Intl.DateTimeFormat('id-ID', {
-  timeZone: 'Asia/Jakarta',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-});
-
 const WIB_TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('id-ID', {
   timeZone: 'Asia/Jakarta',
   day: '2-digit',
@@ -42,9 +35,7 @@ export function isValidIsoDate(value: string): boolean {
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
 }
 
@@ -67,13 +58,6 @@ export function formatWibTimestamp(value: Date | string | null | undefined): str
   const date = typeof value === 'string' ? new Date(value) : value;
   if (Number.isNaN(date.getTime())) return '-';
   return WIB_TIMESTAMP_FORMATTER.format(date);
-}
-
-export function formatIndonesianDateFromWib(value: Date | string | null | undefined): string {
-  if (!value) return '-';
-  const date = typeof value === 'string' ? new Date(value) : value;
-  if (Number.isNaN(date.getTime())) return '-';
-  return WIB_DATE_FORMATTER.format(date);
 }
 
 /**
@@ -106,4 +90,8 @@ export function parseLegacyTimestamp(value: unknown): Date | null {
   }
   const parsed = new Date(text);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function wibToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(now);
 }

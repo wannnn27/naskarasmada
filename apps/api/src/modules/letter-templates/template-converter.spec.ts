@@ -62,19 +62,25 @@ describe('compileTemplate', () => {
   });
 
   it('menolak blok yang tidak tertutup, penutup tanpa pembuka, dan sintaks Jinja lain', () => {
-    expect(() =>
-      compileTemplate(buildDocx('<w:body>{%tr for p in people %}</w:body>')),
-    ).toThrow(TemplateConversionError);
+    expect(() => compileTemplate(buildDocx('<w:body>{%tr for p in people %}</w:body>'))).toThrow(
+      TemplateConversionError,
+    );
     expect(() => compileTemplate(buildDocx('<w:body>{%p endif %}</w:body>'))).toThrow(
       TemplateConversionError,
     );
     expect(() => compileTemplate(buildDocx('<w:body>{{ x | upper }}</w:body>'))).not.toThrow();
-    expect(() =>
-      compileTemplate(buildDocx('<w:body>{% set x = 1 %}</w:body>')),
-    ).toThrow(TemplateConversionError);
-    expect(() =>
-      compileTemplate(buildDocx('<w:body>{{ person.nama() }}</w:body>')),
-    ).toThrow(TemplateConversionError);
+    expect(() => compileTemplate(buildDocx('<w:body>{% set x = 1 %}</w:body>'))).toThrow(
+      TemplateConversionError,
+    );
+    expect(() => compileTemplate(buildDocx('<w:body>{{ person.nama() }}</w:body>'))).toThrow(
+      TemplateConversionError,
+    );
+  });
+
+  it('menolak tag XML mentah', () => {
+    expect(() => compileTemplate(buildDocx('<w:body>{{@isi}}</w:body>'))).toThrow(
+      TemplateConversionError,
+    );
   });
 
   it('menolak berkas yang bukan DOCX', () => {
@@ -107,15 +113,11 @@ describe('inspectTemplate dan openDocx', () => {
   it('menolak DOCX tidak valid, makro, path traversal, dan tautan eksternal', () => {
     expect(() => openDocx(Buffer.alloc(0))).toThrow(DocxValidationError);
     expect(() => openDocx(Buffer.from('bukan zip'))).toThrow(DocxValidationError);
-    expect(() =>
-      openDocx(buildDocx('<w:body/>', { 'word/vbaProject.bin': 'x' })),
-    ).toThrow(/macro/);
+    expect(() => openDocx(buildDocx('<w:body/>', { 'word/vbaProject.bin': 'x' }))).toThrow(/macro/);
     expect(() =>
       openDocx(buildDocx('<w:body/>', { 'word/embeddings/oleObject1.bin': 'x' })),
     ).toThrow(/macro/);
-    expect(() =>
-      openDocx(buildDocx('<w:body/>', { '../evil.xml': 'x' })),
-    ).toThrow(/path/);
+    expect(() => openDocx(buildDocx('<w:body/>', { '../evil.xml': 'x' }))).toThrow(/path/);
     expect(() =>
       openDocx(
         buildDocx('<w:body/>', {
@@ -131,5 +133,23 @@ describe('inspectTemplate dan openDocx', () => {
     zip.file('word/styles.xml', '<w:styles/>');
     const buffer = zip.generate({ type: 'nodebuffer' }) as Buffer;
     expect(() => openDocx(buffer)).toThrow(/document\.xml/);
+  });
+});
+
+describe('pemeriksaan DOCX sebelum konversi', () => {
+  it.each([
+    "<Relationship TargetMode='External' Target='https://example.test'/>",
+    '<Relationship TargetMode="Ext&#101;rnal" Target="file"/>',
+    '<Relationship Target="https://example.test"/>',
+    '<!DOCTYPE x><Relationships/>',
+  ])('menolak relasi eksternal dan DTD', (xml) => {
+    const file = buildDocx('<w:body/>', { 'word/_rels/document.xml.rels': xml });
+    expect(() => compileTemplate(file)).toThrow(TemplateConversionError);
+  });
+  it('menolak ukuran dekompresi yang tidak sesuai dengan metadata', () => {
+    const file = buildDocx('<w:body/>');
+    const central = file.lastIndexOf(Buffer.from('PK\x01\x02'));
+    file.writeUInt32LE(1, central + 24);
+    expect(() => compileTemplate(file)).toThrow(TemplateConversionError);
   });
 });

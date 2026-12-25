@@ -1,4 +1,4 @@
-import { Database, Lock } from 'lucide-react';
+import { Presentation, GraduationCap, FolderTree, Lock } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSession } from '@/providers/session';
@@ -27,10 +27,10 @@ export function MasterDataPage() {
       <Tabs defaultValue="employees">
         <TabsList>
           <TabsTrigger value="employees">
-            <Database className="h-4 w-4" /> Guru &amp; Staf
+            <Presentation className="h-4 w-4" /> Guru &amp; Staf
           </TabsTrigger>
-          <TabsTrigger value="students">Siswa / Murid</TabsTrigger>
-          <TabsTrigger value="codes">Kode Klasifikasi Arsip</TabsTrigger>
+          <TabsTrigger value="students"><GraduationCap className="size-4" /> Siswa / Murid</TabsTrigger>
+          <TabsTrigger value="codes"><FolderTree className="size-4" /> Kode Klasifikasi Arsip</TabsTrigger>
         </TabsList>
         <TabsContent value="employees">
           <EmployeesTab canEdit={isAdmin} />

@@ -9,7 +9,6 @@
  *   npm run db:seed
  */
 import { NestFactory } from '@nestjs/core';
-import { randomBytes } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { AppModule } from '../src/app.module';
@@ -44,18 +43,6 @@ interface KodeArsipFixture {
   keterangan: string;
 }
 
-const PASSWORD_ALPHABET =
-  'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-
-function generatePassword(): string {
-  const bytes = randomBytes(20);
-  let password = '';
-  for (const byte of bytes) password += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length];
-  // Pastikan memenuhi kebijakan minimal 12 karakter dengan huruf dan angka.
-  const digits = randomBytes(2);
-  return `${password.slice(0, 14)}${digits[0] % 10}${digits[1] % 10}`;
-}
-
 function fixtureDirectory(): string {
   const configured = normalizeText(process.env.SEED_FIXTURE_DIR);
   if (configured) return path.resolve(configured);
@@ -81,13 +68,22 @@ async function ensureUser(
   username: string,
   role: 'ADMIN' | 'OPERATOR',
   passwordFromEnv: string | undefined,
-): Promise<{ created: boolean; username: string; password?: string }> {
+): Promise<{ created: boolean; username: string }> {
   const existing = await prisma.user.findUnique({ where: { username } });
   if (existing) {
     console.log(`  - akun ${username} sudah ada (dilewati)`);
     return { created: false, username };
   }
-  const password = passwordFromEnv?.trim() || generatePassword();
+  const password = passwordFromEnv?.trim();
+  if (
+    !password ||
+    password.length < 12 ||
+    password.length > 128 ||
+    !/[a-zA-Z]/.test(password) ||
+    !/\d/.test(password)
+  ) {
+    throw new Error('Isi SEED_' + role + '_PASSWORD dengan 12–128 karakter, huruf dan angka');
+  }
   await prisma.user.create({
     data: {
       username,
@@ -97,10 +93,14 @@ async function ensureUser(
       mustChangePassword: true,
     },
   });
-  return { created: true, username, password };
+  return { created: true, username };
 }
 
 async function main(): Promise<void> {
+  const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+  if (adminPassword && adminPassword === process.env.SEED_OPERATOR_PASSWORD?.trim()) {
+    throw new Error('Gunakan password seed yang berbeda untuk admin dan operator');
+  }
   const directory = fixtureDirectory();
   assertSyntheticDirectory(directory);
 
@@ -176,7 +176,7 @@ async function main(): Promise<void> {
     }
     console.log(`  - ${studentCount} siswa sintetis`);
 
-    console.log('Akun staff (password hanya ditampilkan sekali):');
+    console.log('Akun staf:');
     const admin = await ensureUser(
       prisma,
       normalizeText(process.env.SEED_ADMIN_USERNAME) || 'admin',
@@ -194,9 +194,8 @@ async function main(): Promise<void> {
       ['admin', admin],
       ['operator', operator],
     ] as const) {
-      if (result.created && result.password) {
+      if (result.created) {
         console.log(`  - ${label}: ${result.username}`);
-        console.log(`    password sementara: ${result.password}`);
         console.log('    Wajib diganti saat login pertama.');
       }
     }

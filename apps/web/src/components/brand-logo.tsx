@@ -14,11 +14,7 @@ export function BrandLogo({
         className,
       )}
     >
-      <img
-        src="/smada.png"
-        alt="Logo SMAN 2 Wonosari"
-        className={cn('h-full w-full object-contain', imageClassName)}
-      />
+      <img src="/smada.png" alt="" className={cn('h-full w-full object-contain', imageClassName)} />
     </span>
   );
 }

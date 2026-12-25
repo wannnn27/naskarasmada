@@ -1,9 +1,8 @@
 import 'reflect-metadata';
-import { ForbiddenException, Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import cookieParser from 'cookie-parser';
-import helmet from 'helmet';
+import { configureHttp } from './config/configure-http';
 import { AppModule } from './app.module';
 import { AppConfigService } from './config/app-config.service';
 
@@ -14,48 +13,7 @@ async function bootstrap(): Promise<void> {
   });
   const config = app.get(AppConfigService);
 
-  app.setGlobalPrefix('api', { exclude: ['health'] });
-  if (config.trustProxy > 0) {
-    app.getHttpAdapter().getInstance().set('trust proxy', config.trustProxy);
-  }
-
-  app.use(
-    helmet({
-      contentSecurityPolicy: false,
-      crossOriginResourcePolicy: { policy: 'same-site' },
-    }),
-  );
-  app.use(cookieParser());
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (error: Error | null, allow?: boolean) => void,
-    ) => {
-      if (!origin) return callback(null, true);
-      const allowed = config.corsOrigins;
-      if (allowed.includes(origin) || allowed.includes('*')) {
-        return callback(null, true);
-      }
-      return callback(new ForbiddenException('Origin tidak diizinkan oleh CORS'), false);
-    },
-    credentials: true,
-    exposedHeaders: [
-      'X-Letter-Id',
-      'X-Letter-Number',
-      'X-Letter-Status',
-      'Content-Disposition',
-    ],
-  });
-
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: false },
-      stopAtFirstError: false,
-    }),
-  );
+  configureHttp(app);
 
   if (config.swaggerEnabled) {
     const document = SwaggerModule.createDocument(
@@ -76,14 +34,14 @@ async function bootstrap(): Promise<void> {
       { deepScanRoutes: true },
     );
     SwaggerModule.setup('api/docs', app, document, {
-      swaggerOptions: { persistAuthorization: true },
+      swaggerOptions: { persistAuthorization: false },
       customSiteTitle: 'E-Surat API Docs',
     });
   }
 
   app.enableShutdownHooks();
 
-  await app.listen(config.port, '0.0.0.0');
+  await app.listen(config.port, config.host);
   logger.log(`API berjalan di port ${config.port} (${config.nodeEnv})`);
   if (config.swaggerEnabled) {
     logger.log(`Dokumentasi API: http://localhost:${config.port}/api/docs`);

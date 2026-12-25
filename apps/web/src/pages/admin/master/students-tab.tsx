@@ -114,7 +114,8 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
-    onError: (error) => toast.error('Gagal menonaktifkan siswa.', { description: errorMessage(error) }),
+    onError: (error) =>
+      toast.error('Gagal menonaktifkan siswa.', { description: errorMessage(error) }),
   });
 
   const openCreate = () => {
@@ -210,7 +211,10 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
           </div>
         ) : query.isError ? (
           <div className="p-4">
-            <ErrorBlock message="Data siswa belum dapat dimuat." onRetry={() => void query.refetch()} />
+            <ErrorBlock
+              message="Data siswa belum dapat dimuat."
+              onRetry={() => void query.refetch()}
+            />
           </div>
         ) : !query.data || query.data.items.length === 0 ? (
           <EmptyState
@@ -234,11 +238,15 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
                 <TBody>
                   {query.data.items.map((student) => (
                     <TR key={student.id}>
-                      <TD className="whitespace-nowrap text-[12px]">
-                        <span className="block font-mono font-semibold text-ink">{student.nis}</span>
-                        <span className="block font-mono text-[11px] text-ink-muted">{student.nisn}</span>
+                      <TD data-label="NIS / NISN" className="whitespace-nowrap text-[12px]">
+                        <span className="block font-mono font-semibold text-ink">
+                          {student.nis}
+                        </span>
+                        <span className="block font-mono text-[11px] text-ink-muted">
+                          {student.nisn}
+                        </span>
                       </TD>
-                      <TD>
+                      <TD data-label="Nama">
                         <span className="font-semibold text-ink">{student.nama}</span>
                         {student.mapelPilihan ? (
                           <span className="mt-0.5 block text-[11px] text-ink-muted">
@@ -246,15 +254,19 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
                           </span>
                         ) : null}
                       </TD>
-                      <TD className="whitespace-nowrap">{student.kelas}</TD>
-                      <TD className="text-[12px]">{student.jenisKelamin || '—'}</TD>
-                      <TD>
+                      <TD data-label="Kelas" className="whitespace-nowrap">
+                        {student.kelas}
+                      </TD>
+                      <TD data-label="Jenis Kelamin" className="text-[12px]">
+                        {student.jenisKelamin || '—'}
+                      </TD>
+                      <TD data-label="Status">
                         <Badge variant={student.active ? 'success' : 'warning'}>
                           {student.active ? 'Aktif' : 'Nonaktif'}
                         </Badge>
                       </TD>
                       {canEdit ? (
-                        <TD>
+                        <TD data-label="Aksi">
                           <div className="flex items-center justify-end gap-1">
                             <Button variant="secondary" size="sm" onClick={() => openEdit(student)}>
                               <Pencil className="h-3.5 w-3.5" /> Ubah
@@ -298,7 +310,10 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
           </DialogHeader>
           <DialogBody className="space-y-4">
             {serverError ? (
-              <p role="alert" className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson">
+              <p
+                role="alert"
+                className="rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] text-crimson"
+              >
                 {serverError}
               </p>
             ) : null}
@@ -398,7 +413,11 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={save.isPending}>
+            <Button
+              variant="secondary"
+              onClick={() => setDialogOpen(false)}
+              disabled={save.isPending}
+            >
               Batal
             </Button>
             <Button onClick={submit} disabled={save.isPending}>
@@ -417,8 +436,8 @@ export function StudentsTab({ canEdit }: { canEdit: boolean }) {
         title="Nonaktifkan data siswa?"
         description={
           <>
-            <strong>{deactivateTarget?.nama}</strong> tidak akan muncul pada pencarian personel. Riwayat surat
-            lama tetap utuh.
+            <strong>{deactivateTarget?.nama}</strong> tidak akan muncul pada pencarian personel.
+            Riwayat surat lama tetap utuh.
           </>
         }
         confirmLabel="Nonaktifkan"

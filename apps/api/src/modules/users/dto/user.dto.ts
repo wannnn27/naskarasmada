@@ -1,4 +1,4 @@
-import { Transform } from 'class-transformer';
+import { ToBoolean } from '../../../common/dto/transforms';
 import {
   IsBoolean,
   IsIn,
@@ -9,12 +9,6 @@ import {
   MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
-
-const booleanTransform = ({ value }: { value: unknown }) => {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value === 'boolean') return value;
-  return ['1', 'true', 'yes'].includes(String(value).toLowerCase());
-};
 
 export class CreateUserDto {
   @IsString()
@@ -40,7 +34,7 @@ export class UpdateUserDto {
   role?: 'ADMIN' | 'OPERATOR';
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
@@ -60,7 +54,7 @@ export class UserQueryDto extends PaginationQueryDto {
   @IsOptional() @IsIn(['ADMIN', 'OPERATOR']) role?: 'ADMIN' | 'OPERATOR';
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }

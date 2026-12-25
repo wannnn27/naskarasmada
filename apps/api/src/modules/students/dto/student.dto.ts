@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { ToBoolean } from '../../../common/dto/transforms';
 import {
   IsBoolean,
   IsIn,
@@ -9,12 +9,6 @@ import {
   MinLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
-
-const booleanTransform = ({ value }: { value: unknown }) => {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value === 'boolean') return value;
-  return ['1', 'true', 'yes'].includes(String(value).toLowerCase());
-};
 
 export class CreateStudentDto {
   @IsString()
@@ -32,7 +26,7 @@ export class CreateStudentDto {
   @IsOptional() @IsString() @MaxLength(80) mapelPilihan?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
@@ -55,7 +49,7 @@ export class UpdateStudentDto {
   @IsOptional() @IsString() @MaxLength(80) mapelPilihan?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 }
@@ -65,7 +59,7 @@ export class StudentQueryDto extends PaginationQueryDto {
   @IsOptional() @IsString() @MaxLength(40) kelas?: string;
 
   @IsOptional()
-  @Transform(booleanTransform)
+  @ToBoolean()
   @IsBoolean()
   active?: boolean;
 
@@ -74,7 +68,6 @@ export class StudentQueryDto extends PaginationQueryDto {
   sortBy: 'nama' | 'nis' | 'nisn' | 'kelas' | 'createdAt' = 'nama';
 
   @IsOptional()
-  @Type(() => String)
   @IsIn(['asc', 'desc'])
   order: 'asc' | 'desc' = 'asc';
 }

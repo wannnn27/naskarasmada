@@ -8,7 +8,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-white shadow-card hover:bg-brand-dark',
+        primary: 'sipena-action bg-brand text-white shadow-card hover:bg-brand-dark',
         secondary: 'border border-line bg-white text-ink shadow-card hover:border-line-strong hover:bg-subtle',
         outline: 'border border-brand-border bg-brand-soft text-brand hover:bg-brand-soft/70',
         ghost: 'text-ink-secondary hover:bg-muted hover:text-ink',

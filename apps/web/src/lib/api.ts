@@ -1,3 +1,5 @@
+import type { GeneratedLetter } from './types';
+
 export const API_BASE = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/+$/, '');
 
 export class ApiError extends Error {
@@ -22,7 +24,15 @@ interface ErrorBody {
 let csrfToken: string | null = null;
 let csrfPromise: Promise<string> | null = null;
 
+export function setSessionCsrf(value: string | null) {
+  csrfToken = value;
+}
+
 async function toApiError(response: Response): Promise<ApiError> {
+  if (response.status === 401 && !response.url.endsWith('/auth/login')) {
+    csrfToken = null;
+    window.dispatchEvent(new Event('sipena:unauthorized'));
+  }
   let message = `Permintaan gagal (${response.status})`;
   const details: Record<string, string> = {};
   try {
@@ -163,12 +173,7 @@ export async function downloadAndSave(path: string, fallbackName = 'dokumen'): P
   saveBlob(blob, filename);
 }
 
-export interface GenerateResult {
-  blob: Blob;
-  filename: string;
-  letterNumber: string;
-  letterId: string;
-}
+export type GenerateResult = GeneratedLetter;
 
 export async function generateLetter(body: unknown): Promise<GenerateResult> {
   const send = async (): Promise<Response> =>
@@ -205,7 +210,7 @@ export async function generateLetter(body: unknown): Promise<GenerateResult> {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
+  if (error instanceof TypeError) return 'Permintaan gagal. Periksa koneksi lalu coba lagi.';
   return 'Terjadi kesalahan yang tidak terduga';
 }
 

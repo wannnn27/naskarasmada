@@ -390,8 +390,6 @@ export const BUILTIN_TEMPLATES: BuiltinTemplateDefinition[] = [
   },
 ];
 
-export const BUILTIN_TEMPLATE_KEYS = BUILTIN_TEMPLATES.map((item) => item.key);
-
 export const SYSTEM_TEMPLATE_VARIABLES = new Set([
   'nomor_surat',
   'nomor_surat_custom',

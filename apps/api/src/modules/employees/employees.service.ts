@@ -155,7 +155,7 @@ export class EmployeesService {
     return employee;
   }
 
-  async searchPublic(rawQuery: string, limit = 15) {
+  async searchActive(rawQuery: string, limit = 15) {
     const q = normalizeText(rawQuery);
     if (q.length < 2) return [];
     const rows = await this.prisma.employee.findMany({

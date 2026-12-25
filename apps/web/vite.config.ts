@@ -14,7 +14,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:3000',
+        target: `http://127.0.0.1:${Number(process.env.E2E_API_PORT ?? 3000)}`,
         changeOrigin: false,
       },
     },
@@ -24,7 +24,7 @@ export default defineConfig({
   },
   build: {
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 500,
   },
   test: {
     environment: 'jsdom',

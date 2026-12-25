@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, ShieldCheck, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, UserRound } from 'lucide-react';
 import * as React from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button } from '@/components/ui/button';
 import { FieldError, Input, Label } from '@/components/ui/input';
-import { ApiError, errorMessage, request } from '@/lib/api';
+import { ApiError, errorMessage, request, setSessionCsrf } from '@/lib/api';
 import type { SessionUser } from '@/lib/types';
 import { useSession } from '@/providers/session';
 
@@ -26,6 +26,7 @@ export function LoginPage() {
   const { user, setUser } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
+  const recovery = new URLSearchParams(location.search).get('reset') === '1';
   const [showPassword, setShowPassword] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
   const notice = (location.state as { notice?: string } | null)?.notice;
@@ -33,6 +34,7 @@ export function LoginPage() {
 
   const {
     register,
+    resetField,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
@@ -46,109 +48,80 @@ export function LoginPage() {
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    setShowPassword(false);
     try {
       const result = await request<{ user: SessionUser; csrfToken: string }>('/auth/login', {
         method: 'POST',
         body: values,
       });
+      setSessionCsrf(result.csrfToken);
       setUser(result.user);
-      if (result.user.mustChangePassword) {
+      if (recovery || result.user.mustChangePassword) {
         navigate('/ubah-password', { replace: true });
       } else {
-        navigate(from && from.startsWith('/') ? from : '/admin', { replace: true });
+        navigate(
+          typeof from === 'string' && /^\/admin(?:[/?]|$)/.test(from) && !from.includes('\\')
+            ? from
+            : '/admin',
+          { replace: true },
+        );
       }
     } catch (error) {
       setServerError(
         error instanceof ApiError && error.status === 401
           ? 'Username atau password salah.'
-          : errorMessage(error),
+          : (error instanceof ApiError && error.status >= 500) || error instanceof TypeError
+            ? 'Layanan masuk sedang tidak tersedia. Coba lagi beberapa saat lagi.'
+            : errorMessage(error),
       );
     }
   };
 
   return (
-    <main className="grid min-h-screen bg-page lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-      <section className="relative hidden overflow-hidden bg-[linear-gradient(168deg,#0f1e33_0%,#163159_56%,#1d4ed8_100%)] p-10 text-white lg:flex lg:flex-col lg:justify-between">
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-blue-400/25 blur-2xl"
-          aria-hidden="true"
-        />
-        <Link to="/" className="relative flex items-center gap-3" aria-label="Buka portal SIPENA">
-          <BrandLogo />
-          <span className="leading-tight">
-            <strong className="block text-base font-extrabold tracking-wide">SIPENA</strong>
-            <small className="block text-xs text-blue-200">SMAN 2 Wonosari</small>
-          </span>
-        </Link>
-
-        <div className="relative max-w-md">
-          <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-blue-100">
-            <ShieldCheck className="h-3.5 w-3.5" /> Sistem Persuratan Resmi
-          </span>
-          <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-tight">
-            Kelola persuratan sekolah dengan lebih tertata.
-          </h1>
-          <p className="mt-3 text-sm leading-relaxed text-blue-100">
-            Satu ruang kerja Tata Usaha untuk memantau riwayat, mengelola arsip digital, dan mengatur
-            template surat resmi.
-          </p>
-          <ul className="mt-7 space-y-4 text-sm">
-            <li className="flex gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12">
-                <ArrowRight className="h-4 w-4" />
-              </span>
-              <span>
-                <strong className="block">Template terpusat</strong>
-                <span className="text-blue-100">Kelola format surat DOCX yang tersedia bagi pengguna.</span>
-              </span>
-            </li>
-            <li className="flex gap-3">
-              <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/12">
-                <ArrowLeft className="h-4 w-4" />
-              </span>
-              <span>
-                <strong className="block">Riwayat &amp; arsip terdokumentasi</strong>
-                <span className="text-blue-100">Pantau nomor surat, status pembuatan, dan berkas final.</span>
-              </span>
-            </li>
-          </ul>
-        </div>
-
-        <p className="relative flex items-center gap-2 text-xs text-blue-200">
-          <span className="h-2 w-2 rounded-full bg-emerald-300" aria-hidden="true" />
-          Akses ruang kerja Tata Usaha
-        </p>
-      </section>
-
-      <section className="flex items-center justify-center px-4 py-10 sm:px-8">
-        <div className="w-full max-w-md">
-          <Link to="/" className="mb-6 inline-flex items-center gap-2 text-[13px] font-semibold text-ink-secondary hover:text-brand">
-            <ArrowLeft className="h-4 w-4" /> Buka Portal SIPENA
+    <main className="grid min-h-dvh place-items-center bg-page px-4 py-6 sm:px-8">
+      <div className="grid w-full max-w-lg lg:max-w-[64rem] overflow-hidden rounded-2xl border border-line bg-card shadow-panel lg:grid-cols-[0.95fr_1.05fr]">
+        <section className="sipena-blue flex flex-col justify-between gap-6 px-6 py-4 text-white lg:p-10">
+          <Link to="/" className="flex w-fit items-center gap-3 focus-visible:outline-white">
+            <BrandLogo />
+            <span className="leading-tight">
+              <strong className="block text-lg tracking-tight">SIPENA</strong>
+              <span className="text-sm text-blue-100">SMAN 2 Wonosari</span>
+            </span>
           </Link>
+          <img src="/surat.svg" alt="" className="hidden w-full lg:block" />
+          <div className="hidden lg:block">
+            <p className="text-3xl font-bold tracking-tight">Ruang kerja Tata Usaha</p>
+            <p className="mt-3 text-base leading-relaxed text-blue-50">
+              Kelola template, periksa riwayat, dan temukan arsip surat sekolah di satu tempat.
+            </p>
+          </div>
+        </section>
 
-          <div className="rounded-2xl border border-line bg-card p-6 shadow-float sm:p-8">
-            <div className="mb-6">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                <UserRound className="h-5 w-5" />
-              </span>
-              <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.16em] text-brand">
-                Ruang Kerja Tata Usaha
-              </p>
-              <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-ink">Portal Login Administrator</h2>
-              <p className="mt-1 text-[13px] text-ink-muted">
-                Masukkan akun administrator atau operator TU untuk mengelola template, data, arsip, dan
-                riwayat surat.
-              </p>
-            </div>
+        <section className="mx-auto w-full max-w-[32rem] px-5 py-7 sm:p-9 xl:p-12">
+          <Link to="/" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline">
+            <ArrowLeft className="h-4 w-4" /> Kembali ke portal
+          </Link>
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">
+              {recovery ? 'Reset password' : 'Masuk sebagai staf'}
+            </h1>
+            <p className="mb-6 mt-2 text-sm text-ink-muted">
+              {recovery
+                ? 'Minta password sementara kepada administrator lain atau pengelola sistem. Masukkan di sini untuk memverifikasi akun, lalu buat password baru.'
+                : 'Gunakan akun administrator atau operator TU.'}
+            </p>
 
             {notice ? (
-              <p className="mb-4 rounded-lg border border-emerald-border bg-emerald-soft px-3 py-2 text-[13px] font-medium text-emerald">
+              <p className="mb-4 rounded-lg border border-emerald-border bg-emerald-soft px-3 py-2 text-sm font-medium text-emerald">
                 {notice}
               </p>
             ) : null}
 
             {serverError ? (
-              <p role="alert" className="mb-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-[13px] font-medium text-crimson">
+              <p
+                role="alert"
+                className="mb-4 rounded-lg border border-crimson-border bg-crimson-soft px-3 py-2 text-sm font-medium text-crimson"
+              >
                 {serverError}
               </p>
             ) : null}
@@ -175,16 +148,31 @@ export function LoginPage() {
               </div>
 
               <div>
-                <Label htmlFor="password" required>
-                  Password
-                </Label>
+                <div className="flex flex-wrap items-baseline justify-between gap-1">
+                  <Label htmlFor="password" required>
+                    {recovery ? 'Password sementara' : 'Password'}
+                  </Label>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    className="text-sm font-semibold text-brand hover:underline"
+                    onClick={() => {
+                      resetField('password');
+                      setShowPassword(false);
+                      setServerError(null);
+                      navigate(recovery ? '/login' : '/login?reset=1', { replace: true });
+                    }}
+                  >
+                    {recovery ? 'Kembali ke login' : 'Lupa password?'}
+                  </button>
+                </div>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
                   <Input
                     id="password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
-                    placeholder="Masukkan password"
+                    placeholder={recovery ? 'Masukkan password sementara' : 'Masukkan password'}
                     className="pl-9 pr-10"
                     aria-invalid={!!errors.password}
                     {...register('password')}
@@ -202,27 +190,18 @@ export function LoginPage() {
                 <FieldError>{errors.password?.message}</FieldError>
               </div>
 
-              <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>
-                {isSubmitting ? 'Memeriksa akun...' : 'Masuk ke ruang kerja'}
+              <Button type="submit" className="w-full text-base" size="lg" disabled={isSubmitting}>
+                {isSubmitting ? 'Memeriksa akun...' : recovery ? 'Lanjut ke reset password' : 'Masuk ke ruang kerja'}
                 {!isSubmitting ? <ArrowRight className="h-4 w-4" /> : null}
               </Button>
             </form>
 
-            <p className="mt-5 flex gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
-              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Sesi berakhir paling lambat 8 jam setelah login. Selalu keluar dari akun setelah pekerjaan
-              selesai.
-            </p>
-
-            <p className="mt-4 text-center text-xs text-ink-muted">
-              Pengguna umum tidak memerlukan akun.{' '}
-              <Link to="/" className="font-semibold text-brand hover:underline">
-                Buat surat tanpa login
-              </Link>
+            <p className="mt-5 text-sm text-ink-muted">
+              Sesi berlaku maksimal 8 jam. Keluar dari akun setelah selesai.
             </p>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </main>
   );
 }

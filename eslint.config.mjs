@@ -24,6 +24,20 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/api/**/*.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          property: '$queryRawUnsafe',
+          message: 'Gunakan Prisma ORM atau tagged template $queryRaw.',
+        },
+        { property: '$executeRawUnsafe', message: 'Gunakan tagged template $executeRaw.' },
+        { object: 'Prisma', property: 'raw', message: 'Gunakan parameter Prisma.sql.' },
+      ],
+    },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },

@@ -1,23 +1,26 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Segoe UI', 'Noto Sans', Arial, sans-serif;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
+  --spacing-control: 2.75rem;
+  --font-sans: 'Segoe UI', 'Noto Sans', system-ui, Arial, sans-serif;
 
-  --color-page: #f4f7fb;
+  --color-page: #f2f6fd;
   --color-card: #ffffff;
   --color-subtle: #f8fafd;
-  --color-muted: #eff4fa;
-  --color-line: #e2e8f0;
+  --color-muted: #ebf1fc;
+  --color-line: #dbe5f4;
   --color-line-strong: #cbd5e1;
 
-  --color-ink: #0f1e33;
+  --color-ink: #102a51;
   --color-ink-secondary: #475569;
-  --color-ink-muted: #5f6d82;
+  --color-ink-muted: #526176;
 
-  --color-brand: #1d4ed8;
-  --color-brand-dark: #1e40af;
-  --color-brand-soft: #eff6ff;
-  --color-brand-border: #bfdbfe;
+  --color-brand: #1557c1;
+  --color-brand-dark: #103e99;
+  --color-brand-soft: #eaf3ff;
+  --color-brand-border: #b9d5ff;
 
   --color-emerald: #047857;
   --color-emerald-soft: #ecfdf5;
@@ -41,6 +44,20 @@
   --shadow-panel: 0 20px 44px -8px rgba(15, 30, 51, 0.16);
 }
 
+@layer components {
+  .sipena-blue {
+    background: linear-gradient(115deg, #092858 0%, #124db2 60%, #2478e4 100%);
+  }
+
+  .sipena-action {
+    background-image: linear-gradient(110deg, #1244ad, #1264d6);
+  }
+
+  .sipena-action:hover {
+    background-image: none;
+  }
+}
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
@@ -48,9 +65,19 @@
 
   body {
     @apply bg-page font-sans text-ink antialiased;
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 1.55;
     min-height: 100vh;
+  }
+
+  /* Scale rem-based controls and text together on desktop. */
+  @media (min-width: 64rem) {
+    html {
+      font-size: clamp(106.25%, 0.75rem + 0.45vw, 118.75%);
+    }
+    body {
+      font-size: 1rem;
+    }
   }
 
   button,
@@ -72,13 +99,28 @@
     outline-offset: 2px;
   }
 
+  aside :focus-visible {
+    outline-color: white;
+  }
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    textarea {
+      font-size: 16px;
+      min-height: var(--spacing-control);
+    }
+    button,
+    nav a {
+      min-height: var(--spacing-control);
+    }
+  }
   button:disabled {
     cursor: not-allowed;
   }
 
   ::selection {
-    background: #bfdbfe;
-    color: #0f1e33;
+    background: #b9d5ff;
+    color: #102a51;
   }
 }
 
@@ -90,5 +132,223 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Keep column headings available to screen readers in the stacked layout. */
+@media (max-width: 899px) {
+  .records,
+  .records tbody,
+  .records tbody tr {
+    display: block;
+    width: 100%;
+  }
+  .records thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .records tbody tr {
+    padding: 0.875rem 1rem;
+  }
+  .records tbody tr + tr {
+    border-top: 0.375rem solid var(--color-page);
+  }
+  .records tbody td {
+    display: block;
+    position: relative;
+    max-width: none;
+    min-height: 1.75rem;
+    padding: 0.25rem 0 0.25rem 34%;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 0.8125rem;
+  }
+  .records td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 31%;
+    color: var(--color-ink-muted);
+    font: 600 0.75rem/1.4 var(--font-sans);
+  }
+  .records td:first-child {
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .records td .truncate {
+    white-space: normal;
+    overflow: visible;
+  }
+  .records td > .flex {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .records td[data-label='Aksi']:last-child {
+    padding: 0.625rem 0 0;
+    margin-top: 0.5rem;
+    border-top: 1px solid var(--color-line);
+  }
+  .records td[data-label='Aksi']:last-child::before {
+    content: none;
+  }
+  .records td button,
+  .records td a {
+    min-height: 2.5rem;
+  }
+}
+@media (min-width: 900px) {
+  .records td[data-label='Aksi']:last-child,
+  .records th.text-right:last-child {
+    position: sticky;
+    right: 0;
+    background: var(--color-card);
+    box-shadow: -1px 0 var(--color-line);
+  }
+  .records th.text-right:last-child {
+    background: var(--color-subtle);
+  }
+}
+
+@layer components {
+  .letter-option {
+    background: linear-gradient(115deg, color-mix(in srgb, currentColor 8%, white), white 95%);
+    border: 1px solid color-mix(in srgb, currentColor 18%, white);
+  }
+
+  .letter-symbol {
+    background-color: currentColor;
+    clip-path: polygon(0 0, 72% 0, 100% 24%, 100% 100%, 0 100%);
+    background-image: linear-gradient(45deg, #ffffff59 50%, transparent 50%);
+    background-size: 28% 24%;
+    background-repeat: no-repeat;
+    background-position: top right;
+  }
+
+  button.letter-option:hover,
+  .letter-option[aria-pressed='true'] {
+    background: color-mix(in srgb, currentColor 9%, white);
+    border-color: currentColor;
+  }
+
+  .letter-option[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+}
+
+.letter-catalog {
+  margin-top: clamp(1rem, 3vh, 2rem);
+}
+
+/* Keep the first step and its actions together on short laptop screens. */
+@media (min-width: 64rem) and (max-height: 50rem) {
+  .public-portal > header > div {
+    min-height: 3rem;
+    padding-block: 0.375rem;
+  }
+
+  .public-portal .letter-banner {
+    padding-block: 1.1rem;
+  }
+
+  .public-portal .letter-option {
+    padding-block: 0.9rem;
+    gap: 0.5rem;
+  }
+}
+
+@media (min-width: 64rem) and (max-height: 44rem) {
+  .public-portal .letter-option {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    column-gap: 0.875rem;
+    padding: 0.8rem;
+  }
+
+  .letter-option > span:last-child {
+    grid-column: 2;
+  }
+
+  .public-portal > main > div,
+  .letter-panel > div,
+  .public-portal .letter-actions {
+    padding-block: 0.4rem;
+  }
+
+  .public-portal .letter-panel,
+  .public-portal .letter-actions {
+    margin-top: 0.4rem;
+  }
+
+  .public-portal > footer > div {
+    padding-block: 0.2rem;
+  }
+}
+
+.public-portal {
+  background-image: linear-gradient(45deg, transparent 49%, #1557c108 49% 51%, transparent 51%),
+    linear-gradient(-45deg, transparent 49%, #1557c108 49% 51%, transparent 51%);
+  background-size: 36px 36px;
+}
+
+.letter-option {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.letter-option .letter-symbol {
+  transition: transform 180ms ease;
+}
+
+@media (hover: hover) {
+  button.letter-option:hover .letter-symbol {
+    transform: translateY(-2px) rotate(-5deg);
+  }
+}
+
+@media (min-width: 64rem) and (min-height: 44.01rem) {
+  .letter-watermark {
+    display: block;
+    position: absolute;
+    top: -0.6rem;
+    right: 1rem;
+    z-index: -1;
+    width: 4.75rem;
+    height: 4.75rem;
+    transform: rotate(12deg);
+    opacity: 0.075;
+    stroke-width: 1.25;
+  }
+}
+
+.admin-sidebar {
+  background: linear-gradient(165deg, #123f87, #0a285a 58%, #071e43);
+}
+
+.admin-workspace .workspace-heading {
+  border-bottom: 1px solid var(--color-line-strong);
+  padding-bottom: 1rem;
+}
+
+.admin-workspace .metric {
+  background: linear-gradient(125deg, white 60%, var(--color-brand-soft));
+}
+
+.activity-chart {
+  background: repeating-linear-gradient(to top, var(--color-line) 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid var(--color-line-strong);
+}
+
+@media (min-width: 900px) {
+  .admin-workspace .records th.text-right:last-child {
+    background: var(--color-brand-soft);
+  }
+  .admin-workspace .records tr:is(:hover, :focus-within) td[data-label='Aksi']:last-child {
+    background: var(--color-brand-soft);
   }
 }

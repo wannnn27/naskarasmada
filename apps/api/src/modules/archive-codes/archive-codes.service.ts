@@ -35,10 +35,7 @@ export class ArchiveCodesService {
     const where: Prisma.ArchiveCodeWhereInput = {};
     if (query.active !== undefined) where.active = query.active;
     if (q) {
-      where.OR = [
-        { kode: { contains: q } },
-        { keterangan: { contains: q, mode: 'insensitive' } },
-      ];
+      where.OR = [{ kode: { contains: q } }, { keterangan: { contains: q, mode: 'insensitive' } }];
     }
     const [total, rows] = await this.prisma.$transaction([
       this.prisma.archiveCode.count({ where }),
@@ -94,14 +91,17 @@ export class ArchiveCodesService {
   async update(kode: string, dto: UpdateArchiveCodeDto, actor: AuthUser) {
     this.validate(dto);
     await this.findOne(kode);
+    if (dto.kode !== undefined && normalizeText(dto.kode) !== kode) {
+      throw new ConflictException(
+        'Kode arsip bersifat tetap. Buat kode baru dan nonaktifkan kode lama.',
+      );
+    }
     try {
       const code = await this.prisma.archiveCode.update({
         where: { kode },
         data: {
           ...(dto.kode !== undefined ? { kode: normalizeText(dto.kode) } : {}),
-          ...(dto.keterangan !== undefined
-            ? { keterangan: normalizeText(dto.keterangan) }
-            : {}),
+          ...(dto.keterangan !== undefined ? { keterangan: normalizeText(dto.keterangan) } : {}),
           ...(dto.active !== undefined ? { active: dto.active } : {}),
         },
       });
