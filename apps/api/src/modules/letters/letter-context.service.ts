@@ -1,4 +1,4 @@
-import { Injectable, UnprocessableEntityException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { isEmail } from 'class-validator';
 import { LetterTemplate, LetterTemplateVersion } from '@prisma/client';
@@ -9,11 +9,12 @@ import { LetterTemplatesService } from '../letter-templates/letter-templates.ser
 import { LetterFieldDefinition } from '../letter-templates/builtin-registry';
 import { formatIndonesianDate, isValidIsoDate, normalizeText } from '../../common/utils/date';
 import { validateSafeText } from '../../common/utils/text';
+import { manualPeople } from './manual-people';
 import { GenerateLetterDto, PreviewLetterDto } from './dto/letter.dto';
 
 export interface LetterPerson {
   kind: 'EMPLOYEE' | 'STUDENT';
-  recordId: string;
+  recordId: string | null;
   name: string;
   identifier: string;
   fields: Record<string, string>;
@@ -218,9 +219,12 @@ export class LetterContextService {
     const { template, version, fields, defaults } = await this.templates.findActiveByKey(
       dto.templateKey,
     );
-    if (!actor && (template.category !== 'UMUM' || template.personMode !== 'NONE')) {
-      unprocessable('Surat ini dilayani oleh Tata Usaha', {
-        _form: 'Hubungi Tata Usaha.',
+    if (dto.revisionOfId && actor?.role !== 'ADMIN') {
+      throw new ForbiddenException('Hanya admin TU yang dapat memperbaiki arsip.');
+    }
+    if (!actor && (dto.personId || dto.personIds)) {
+      unprocessable('Masukkan identitas secara mandiri.', {
+        person: 'Data master hanya tersedia bagi petugas TU.',
       });
     }
     const role = actor ? actor.role : 'PUBLIC';
@@ -357,7 +361,22 @@ export class LetterContextService {
     ) {
       errors.personId = 'pilihan personel tidak sesuai dengan jenis surat';
     }
-    if (mode !== 'NONE') {
+    if (dto.manualPeople) {
+      if (mode === 'NONE' || dto.personId || dto.personIds || (actor && !dto.revisionOfId))
+        unprocessable('Data personel tidak sesuai.', {
+          person: 'Gunakan satu sumber identitas yang sesuai.',
+        });
+      people.push(
+        ...manualPeople(
+          dto.manualPeople,
+          template.category,
+          mode === 'SINGLE' ? 1 : (template.maxPeople ?? 100),
+          await this.templates.getIdentityTags(version),
+        ),
+      );
+    } else if (mode !== 'NONE' && !actor) {
+      errors.person = 'Lengkapi identitas pemohon.';
+    } else if (mode !== 'NONE') {
       const identifiers =
         mode === 'MULTIPLE'
           ? (dto.personIds ?? []).map((item) => normalizeText(item)).filter(Boolean)
@@ -380,7 +399,7 @@ export class LetterContextService {
         const seen = new Set<string>();
         for (const identifier of identifiers) {
           const person = records.get(identifier);
-          if (!person) {
+          if (!person?.recordId) {
             errors[errorKey] = 'data personel tidak ditemukan';
             break;
           }
@@ -493,7 +512,10 @@ export class LetterContextService {
       tanggalSurat: letterDate,
       kodeArsip: archiveCode,
       nomorSuratCustom: customNumber,
-      personIds: people.map((person) => person.identifier),
+      ...(dto.revisionOfId ? { revisionOfId: dto.revisionOfId } : {}),
+      ...(dto.manualPeople
+        ? { manualPeople: people.map((person) => person.fields) }
+        : { personIds: people.map((person) => person.identifier) }),
       fields: normalizedFields,
     };
 

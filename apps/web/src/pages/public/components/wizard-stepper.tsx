@@ -1,3 +1,4 @@
+import { cloudDemo } from '@/lib/cloud-demo';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -5,15 +6,17 @@ export const WIZARD_STEPS = [
   'Jenis Surat',
   'Cari Personel',
   'Isi Detail',
-  'Ringkasan & Unduh',
+  import.meta.env.MODE === 'preview' && !cloudDemo ? 'Ringkasan & Unduh' : 'Pratinjau & Unduh',
 ] as const;
 
 export function WizardStepper({
   current,
+  manual = false,
   reachable,
   onSelect,
 }: {
   current: number;
+  manual?: boolean;
   reachable: (step: number) => boolean;
   onSelect: (step: number) => void;
 }) {
@@ -61,7 +64,7 @@ export function WizardStepper({
                   active ? 'text-brand' : done ? 'text-emerald' : 'text-ink-muted',
                 )}
               >
-                {label}
+                {manual && step === 2 ? 'Identitas' : label}
               </span>
             </button>
             {index < WIZARD_STEPS.length - 1 ? (

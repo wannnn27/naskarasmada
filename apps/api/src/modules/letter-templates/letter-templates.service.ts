@@ -446,8 +446,8 @@ export class LetterTemplatesService {
     };
   }
 
-  async list(query: LetterTemplateQueryDto) {
-    const templates = await this.prisma.letterTemplate.findMany({
+  private findTemplates(query: LetterTemplateQueryDto) {
+    return this.prisma.letterTemplate.findMany({
       where: {
         ...(query.category ? { category: query.category } : {}),
         ...(query.includeInactive ? {} : { active: true }),
@@ -455,6 +455,10 @@ export class LetterTemplatesService {
       include: { currentVersion: true },
       orderBy: [{ category: 'asc' }, { label: 'asc' }],
     });
+  }
+
+  async list(query: LetterTemplateQueryDto) {
+    const templates = await this.findTemplates(query);
     return {
       maxTemplateBytes: this.config.maxTemplateBytes,
       items: templates.map((template) => this.mapTemplate(template)),
@@ -477,48 +481,81 @@ export class LetterTemplatesService {
     };
   }
 
+  // Only ask for optional personal information used by this DOCX version.
+  private readonly identityTags = new Map<string, string[]>();
+  async getIdentityTags(version: { compiledStorageKey: string; compiledSha256: string }) {
+    const key = version.compiledSha256;
+    const known = this.identityTags.get(key);
+    if (known) return known;
+    const file = await this.storage.get(version.compiledStorageKey);
+    if (this.sha256(file) !== key)
+      throw new InternalServerErrorException('Template gagal diverifikasi.');
+    const inspection = inspectTemplate(file);
+    const tags = [
+      ...new Set(
+        [...inspection.variables, ...inspection.personFields, ...inspection.conditions].filter(
+          (tag) => PERSON_FIELDS.has(tag),
+        ),
+      ),
+    ];
+    if (this.identityTags.size >= 256) this.identityTags.clear();
+    this.identityTags.set(key, tags);
+    return tags;
+  }
+
   async listForRole(role: 'PUBLIC' | 'OPERATOR' | 'ADMIN') {
-    const { items } = await this.list({});
-    return items.map((item) => ({
-      ...item,
-      ...(role === 'PUBLIC'
-        ? { sourceFilename: undefined, versionId: undefined, versionCreatedAt: undefined }
-        : {}),
-      defaultCode: role === 'PUBLIC' ? undefined : item.defaultCode,
-      fields: [
-        {
-          name: 'tanggal_surat',
-          label: 'Tanggal Surat',
-          type: 'date' as const,
-          required: true,
-          default: wibToday(),
-        },
+    const templates = await this.findTemplates({});
+    const items = await Promise.all(
+      templates.map(async (template) => ({
+        ...this.mapTemplate(template),
+        identityTags:
+          template.personMode !== 'NONE' && template.currentVersion
+            ? await this.getIdentityTags(template.currentVersion)
+            : [],
+      })),
+    );
+    return items
+      .filter((item) => item.versionId)
+      .map((item) => ({
+        ...item,
         ...(role === 'PUBLIC'
-          ? []
-          : [
-              {
-                name: 'kode_arsip',
-                label: 'Kode Klasifikasi Arsip',
-                type: 'select' as const,
-                required: true,
-                default: item.defaultCode,
-                options: [] as string[],
-              },
-            ]),
-        ...(role === 'ADMIN'
-          ? [
-              {
-                name: 'nomor_surat_custom',
-                label: 'Nomor Surat Manual (Opsional)',
-                type: 'text' as const,
-                required: false,
-                maxLength: 100,
-              },
-            ]
-          : []),
-        ...item.fields,
-      ],
-    }));
+          ? { sourceFilename: undefined, versionId: undefined, versionCreatedAt: undefined }
+          : {}),
+        defaultCode: role === 'PUBLIC' ? undefined : item.defaultCode,
+        fields: [
+          {
+            name: 'tanggal_surat',
+            label: 'Tanggal Surat',
+            type: 'date' as const,
+            required: true,
+            default: wibToday(),
+          },
+          ...(role === 'PUBLIC'
+            ? []
+            : [
+                {
+                  name: 'kode_arsip',
+                  label: 'Kode Klasifikasi Arsip',
+                  type: 'select' as const,
+                  required: true,
+                  default: item.defaultCode,
+                  options: [] as string[],
+                },
+              ]),
+          ...(role === 'ADMIN'
+            ? [
+                {
+                  name: 'nomor_surat_custom',
+                  label: 'Nomor Surat Manual (Opsional)',
+                  type: 'text' as const,
+                  required: false,
+                  maxLength: 100,
+                },
+              ]
+            : []),
+          ...item.fields,
+        ],
+      }));
   }
 
   async createCustom(

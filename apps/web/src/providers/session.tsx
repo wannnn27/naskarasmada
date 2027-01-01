@@ -1,3 +1,4 @@
+import { cloudDemo } from '@/lib/cloud-demo';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { ApiError, ensureCsrf, request, setSessionCsrf } from '@/lib/api';
@@ -28,21 +29,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const session = useQuery({
     queryKey: ['session'],
+    initialData:
+      cloudDemo && sessionStorage.getItem('sipena-demo-admin') === '1'
+        ? {
+            id: 'demo',
+            username: 'admin.demo',
+            role: 'ADMIN' as const,
+            mustChangePassword: false,
+          }
+        : undefined,
+    enabled: import.meta.env.MODE !== 'preview',
     queryFn: fetchSession,
     retry: false,
     staleTime: 60_000,
   });
 
   React.useEffect(() => {
-    void ensureCsrf().catch(() => undefined);
+    if (cloudDemo || import.meta.env.MODE !== 'preview') void ensureCsrf().catch(() => undefined);
   }, []);
 
   const setUser = React.useCallback(
     (user: SessionUser | null) => {
+      if (cloudDemo) {
+        if (user) sessionStorage.setItem('sipena-demo-admin', '1');
+        else sessionStorage.removeItem('sipena-demo-admin');
+      }
       queryClient.setQueryData(['session'], user);
       if (!user) {
         setSessionCsrf(null);
-        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'session' });
+        queryClient.removeQueries({
+          predicate: (query) => query.queryKey[0] !== 'session',
+        });
         queryClient.getMutationCache().clear();
       }
     },
@@ -63,6 +80,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   const logout = React.useCallback(async () => {
+    if (import.meta.env.MODE === 'preview') {
+      setUser(null);
+      return;
+    }
     try {
       await request('/auth/logout', { method: 'POST' });
     } finally {

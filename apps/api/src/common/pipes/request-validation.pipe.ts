@@ -34,6 +34,20 @@ function validateShape(input: unknown, isQuery: boolean, maxQueryLength: number)
       ) {
         throw new BadRequestException('Field surat harus berupa pasangan nama dan teks');
       }
+    } else if (!isQuery && key === 'manualPeople') {
+      if (
+        !Array.isArray(value) ||
+        value.length > 100 ||
+        value.some(
+          (row) =>
+            !isRecord(row) ||
+            Object.keys(row).length > 10 ||
+            Object.entries(row).some(
+              ([name, item]) => !validKey(name) || typeof item !== 'string' || item.length > 200,
+            ),
+        )
+      )
+        throw new BadRequestException('Isian identitas tidak valid');
     } else if (!isQuery && key === 'personIds') {
       if (
         !Array.isArray(value) ||

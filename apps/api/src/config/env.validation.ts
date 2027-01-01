@@ -37,6 +37,7 @@ export const envSchema = z
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     CORS_ORIGINS: z.string().default('http://localhost:5173'),
     WEB_ORIGIN: z.string().default('http://localhost:5173'),
+    STORAGE_DRIVER: z.enum(['filesystem', 'postgres']).default('filesystem'),
     STORAGE_ROOT: z.string().trim().min(1).default('./var/storage'),
     MAX_TEMPLATE_MB: z.coerce.number().int().min(1).max(20).default(4),
     MAX_QUERY_LENGTH: z.coerce.number().int().min(10).max(500).default(100),

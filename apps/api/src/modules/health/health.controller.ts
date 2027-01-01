@@ -1,6 +1,5 @@
 import { Controller, Get, SetMetadata, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { promises as fs } from 'fs';
 import { Public } from '../../common/decorators/auth.decorators';
 import { PrismaService } from '../../database/prisma.service';
 import { StorageService } from '../../storage/storage.service';
@@ -24,10 +23,7 @@ export class HealthController {
   @Get('ready')
   async ready() {
     try {
-      await Promise.all([
-        this.prisma.$queryRaw`SELECT 1`,
-        fs.access(this.storage.getRoot(), fs.constants.R_OK | fs.constants.W_OK),
-      ]);
+      await Promise.all([this.prisma.$queryRaw`SELECT 1`, this.storage.checkReady()]);
       return { status: 'ok' };
     } catch {
       throw new ServiceUnavailableException('Layanan belum siap');

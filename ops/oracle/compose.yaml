@@ -1,0 +1,64 @@
+name: sipena-tu
+x-env: &base
+  SIPENA_ISOLATED: "1"
+  NODE_ENV: production
+  COOKIE_SECURE: "1"
+  PUBLIC_LETTERS_ENABLED: "0"
+  STORAGE_DRIVER: postgres
+  JWT_SECRET: ${JWT_SECRET:?}
+  WEB_ORIGIN: ${TU_ORIGIN:?}
+  CORS_ORIGINS: ${TU_ORIGIN:?}
+
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sipena
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sipena -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  maintenance:
+    profiles: [maintenance]
+    build:
+      context: ../..
+      dockerfile: ops/cloudflare-tu/Dockerfile
+      target: compile
+    environment:
+      <<: *base
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?}@db:5432/sipena
+      DATABASE_URL_UNPOOLED: postgresql://postgres:${DB_PASSWORD:?}@db:5432/sipena
+    volumes:
+      - ../../apps/api/prisma/migrations:/app/apps/api/prisma/migrations:ro
+      - ../../apps/api/assets/templates:/app/apps/api/assets/templates:ro
+      - ../cloudflare-tu/bootstrap.cjs:/app/ops/cloudflare-tu/bootstrap.cjs:ro
+    command: ["npm", "run", "prisma:deploy"]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: ops/cloudflare-tu/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      <<: *base
+      PUBLIC_LETTERS_ENABLED: "${PUBLIC_LETTERS_ENABLED:-0}"
+      DATABASE_URL: postgresql://sipena_web:${WEB_PASSWORD:?}@db:5432/sipena
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 4
+volumes:
+  database:

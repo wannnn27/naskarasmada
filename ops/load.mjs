@@ -136,6 +136,9 @@ try {
       const number = r.headers['x-letter-number'];
       assert(number.includes('/UAT/'));
       numbers.add(number);
+      await hit('/api/letters/' + r.headers['x-letter-id'] + '/confirm-download', 204, {
+        receipt: r.headers['x-download-receipt'],
+      });
       ids.push(r.headers['x-letter-id']);
       return r;
     },

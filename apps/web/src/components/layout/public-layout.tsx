@@ -43,47 +43,53 @@ export function PublicLayout() {
               <strong className="block text-lg font-extrabold tracking-tight text-ink">
                 SIPENA
               </strong>
-              <small className="hidden min-[360px]:block whitespace-nowrap text-xs text-ink-muted">SMAN 2 Wonosari</small>
+              <small className="hidden min-[360px]:block whitespace-nowrap text-xs text-ink-muted">
+                SMAN 2 Wonosari
+              </small>
             </span>
           </Link>
 
           {isStaff && (
             <nav className="hidden items-center gap-1 md:flex" aria-label="Navigasi utama">
-                <NavLink
-                  to="/admin/riwayat"
-                  className={({ isActive }) =>
-                    cn(
-                      'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
-                      isActive
-                        ? 'bg-brand-soft text-brand'
-                        : 'text-ink-secondary hover:bg-muted hover:text-ink',
-                    )
-                  }
-                >
-                  Riwayat Surat
-                </NavLink>
-                <NavLink
-                  to="/admin"
-                  className={({ isActive }) =>
-                    cn(
-                      'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
-                      isActive
-                        ? 'bg-brand-soft text-brand'
-                        : 'text-ink-secondary hover:bg-muted hover:text-ink',
-                    )
-                  }
-                >
-                  Ruang Kerja TU
-                </NavLink>
+              <NavLink
+                to="/admin/riwayat"
+                className={({ isActive }) =>
+                  cn(
+                    'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
+                    isActive
+                      ? 'bg-brand-soft text-brand'
+                      : 'text-ink-secondary hover:bg-muted hover:text-ink',
+                  )
+                }
+              >
+                Riwayat Surat
+              </NavLink>
+              <NavLink
+                to="/admin"
+                className={({ isActive }) =>
+                  cn(
+                    'rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
+                    isActive
+                      ? 'bg-brand-soft text-brand'
+                      : 'text-ink-secondary hover:bg-muted hover:text-ink',
+                  )
+                }
+              >
+                Ruang Kerja TU
+              </NavLink>
             </nav>
           )}
 
           <div className="flex items-center gap-0 sm:gap-2">
             {!isStaff && (
-              <time dateTime={date} className="mr-2 hidden items-center gap-2 border-r border-line pr-4 text-sm text-ink-secondary md:flex">
+              <time
+                dateTime={date}
+                className="mr-2 hidden items-center gap-2 border-r border-line pr-4 text-sm text-ink-secondary md:flex"
+              >
                 <CalendarDays className="h-4 w-4 text-brand" aria-hidden="true" />
                 {new Intl.DateTimeFormat('id-ID', {
-                  dateStyle: 'full', timeZone: 'Asia/Jakarta',
+                  dateStyle: 'full',
+                  timeZone: 'Asia/Jakarta',
                 }).format(new Date(date))}
               </time>
             )}
@@ -97,6 +103,13 @@ export function PublicLayout() {
               <HelpCircle className="h-4 w-4" />
               <span className="hidden sm:inline">Panduan</span>
             </Button>
+            {!user && (
+              <Button asChild size="sm">
+                <Link to="/login">
+                  {import.meta.env.MODE === 'preview' ? 'Demo Admin' : 'Masuk TU'}
+                </Link>
+              </Button>
+            )}
             {user ? (
               <>
                 <span className="hidden max-w-52 items-center gap-2 rounded-lg border border-line bg-subtle px-2.5 py-1.5 text-xs xl:flex">
@@ -167,7 +180,9 @@ export function PublicLayout() {
 
       <footer className="border-t border-line bg-white">
         <div className="mx-auto flex w-full max-w-[82rem] lg:px-[4vw] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-ink-muted sm:px-6 lg:text-sm">
-          <p>© {date.slice(0, 4)} <strong className="text-ink">SMAN 2 Wonosari</strong></p>
+          <p>
+            © {date.slice(0, 4)} <strong className="text-ink">SMAN 2 Wonosari</strong>
+          </p>
           <p>SIPENA · Sistem Informasi Persuratan Otomatis</p>
         </div>
       </footer>
@@ -180,30 +195,40 @@ export function PublicLayout() {
           </DialogHeader>
           <DialogBody className="space-y-3 text-sm text-ink-secondary">
             <details className="group border-b border-line pb-3" open>
-              <summary className="cursor-pointer font-semibold text-brand">Bagaimana cara membuat surat?</summary>
+              <summary className="cursor-pointer font-semibold text-brand">
+                Bagaimana cara membuat surat?
+              </summary>
               <ol className="mt-3 list-decimal space-y-2 pl-5">
-                <li>{isStaff ? 'Pilih kategori dan jenis surat.' : 'Buka Umum / Eksternal lalu pilih template surat.'}</li>
+                <li>Pilih kategori dan jenis surat.</li>
                 {isStaff && <li>Jika diperlukan, cari dan pilih personel dari data sekolah.</li>}
                 <li>Isi detail wajib dan periksa tanggal surat.</li>
-                <li>Periksa ringkasan, lalu unduh Word atau PDF jika tersedia.</li>
+                <li>Periksa dan koreksi surat di pratinjau, lalu unduh Word atau PDF.</li>
               </ol>
             </details>
             <details className="border-b border-line pb-3">
-              <summary className="cursor-pointer font-semibold text-brand">Bagaimana dengan surat guru atau siswa?</summary>
+              <summary className="cursor-pointer font-semibold text-brand">
+                Bagaimana dengan surat guru atau siswa?
+              </summary>
               <p className="mt-2">
                 {isStaff
                   ? 'Pilih Guru & Staf atau Siswa / Murid. Cari nama personel dan cocokkan identitasnya sebelum melanjutkan.'
-                  : 'Lihat jenis surat di kategori Guru & Staf atau Siswa / Murid. Sampaikan jenis surat, tujuan, dan tanggal yang diperlukan kepada Tata Usaha.'}
+                  : 'Pilih kategori dan isi identitas sesuai dokumen kamu. Hubungi Tata Usaha jika memerlukan bantuan.'}
               </p>
             </details>
             <details className="border-b border-line pb-3">
-              <summary className="cursor-pointer font-semibold text-brand">Bagaimana cara mendapatkan nomor surat?</summary>
+              <summary className="cursor-pointer font-semibold text-brand">
+                Bagaimana cara mendapatkan nomor surat?
+              </summary>
               <p className="mt-2">
                 Sistem memberikan nomor resmi saat surat dibuat.
                 {isStaff && ' Administrator juga dapat memasukkan nomor secara manual.'}
               </p>
             </details>
-            <Link to="/panduan" className="inline-block font-semibold text-brand underline underline-offset-4" onClick={() => setHelpOpen(false)}>
+            <Link
+              to="/panduan"
+              className="inline-block font-semibold text-brand underline underline-offset-4"
+              onClick={() => setHelpOpen(false)}
+            >
               Baca panduan lengkap
             </Link>
           </DialogBody>

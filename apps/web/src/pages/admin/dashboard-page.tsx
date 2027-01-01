@@ -1,3 +1,5 @@
+import { lazy } from 'react';
+import { cloudDemo } from '@/lib/cloud-demo';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -26,13 +28,15 @@ import type { DashboardOverview } from '@/lib/types';
 import { TemplateDashboard } from './template-dashboard';
 import { useSession } from '@/providers/session';
 
+const DemoArchives = lazy(() => import('../public/demo-archives'));
+
 export function DashboardPage() {
   const { isAdmin } = useSession();
   if (!isAdmin) return <LetterOverview isAdmin={false} />;
   return (
     <>
       <TemplateDashboard />
-      <LetterOverview isAdmin />
+      {cloudDemo ? <DemoArchives /> : <LetterOverview isAdmin />}
     </>
   );
 }
@@ -41,7 +45,9 @@ function LetterOverview({ isAdmin }: { isAdmin: boolean }) {
   const query = useQuery({
     queryKey: ['dashboard'],
     refetchInterval: 60_000,
-    queryFn: () => request<DashboardOverview>('/dashboard/overview'),
+    queryFn: async () => import.meta.env.MODE === 'preview'
+      ? (await import('./demo-data')).overview()
+      : request<DashboardOverview>('/dashboard/overview'),
   });
 
   if (query.isLoading) {
@@ -104,7 +110,7 @@ function LetterOverview({ isAdmin }: { isAdmin: boolean }) {
           aria-label="Aktivitas hari ini dan tindak lanjut"
           className="sipena-blue relative isolate mb-4 overflow-hidden rounded-2xl px-5 py-4 text-white sm:px-7 lg:pr-[35%]"
         >
-          <img src="/sekolah.svg" alt="" className="absolute inset-y-0 right-[2%] -z-10 hidden h-full w-[33%] object-contain object-bottom lg:block" />
+          <img src={import.meta.env.BASE_URL + 'sekolah.svg'} alt="" className="absolute inset-y-0 right-[2%] -z-10 hidden h-full w-[33%] object-contain object-bottom lg:block" />
           <p className="flex items-center gap-2 text-sm text-blue-100">
             <CalendarDays className="size-4" />
             {new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeZone: 'Asia/Jakarta' }).format(new Date())}

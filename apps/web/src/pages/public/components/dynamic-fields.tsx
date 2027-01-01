@@ -1,3 +1,4 @@
+import { cloudDemo } from '@/lib/cloud-demo';
 import { FieldError, FieldHint, Input, Label, Select, Textarea } from '@/components/ui/input';
 import type { LetterField } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -29,7 +30,9 @@ export function DynamicFields({
   values,
   errors,
   onChange,
+  compact = false,
 }: {
+  compact?: boolean;
   fields: LetterField[];
   values: Record<string, string>;
   errors: Record<string, string>;
@@ -40,7 +43,7 @@ export function DynamicFields({
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className={cn('grid gap-4', !compact && 'sm:grid-cols-2')}>
       {fields.map((field) => {
         const id = `field-${field.name}`;
         const error = errorFor(field.name, errors);
@@ -49,7 +52,7 @@ export function DynamicFields({
         const wide = field.type === 'textarea' || field.name === 'nomor_surat_custom';
 
         return (
-          <div key={field.name} className={cn(wide && 'sm:col-span-2')}>
+          <div key={field.name} className={cn(!compact && wide && 'sm:col-span-2')}>
             <Label htmlFor={id} required={required}>
               {field.label}
             </Label>
@@ -72,13 +75,14 @@ export function DynamicFields({
                 onChange={(event) => onChange(field.name, event.target.value)}
               >
                 <option value="">Pilih {field.label.toLowerCase()}...</option>
-                {(field.name === 'kode_arsip' ? archiveOptions(field) : (field.options ?? []).map((option) => ({ value: option, label: option }))).map(
-                  (option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ),
-                )}
+                {(field.name === 'kode_arsip'
+                  ? archiveOptions(field)
+                  : (field.options ?? []).map((option) => ({ value: option, label: option }))
+                ).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </Select>
             ) : (
               <Input
@@ -93,7 +97,11 @@ export function DynamicFields({
             )}
 
             {field.name === 'nomor_surat_custom' ? (
-              <FieldHint>Kosongkan agar sistem mengalokasikan nomor resmi secara otomatis.</FieldHint>
+              <FieldHint>
+                {cloudDemo
+                  ? 'Kosongkan untuk membuat nomor demo otomatis.'
+                  : 'Kosongkan agar sistem mengalokasikan nomor resmi secara otomatis.'}
+              </FieldHint>
             ) : null}
             {field.name === 'kode_arsip' ? (
               <FieldHint>Kode klasifikasi menentukan penomoran dan pengarsipan surat.</FieldHint>

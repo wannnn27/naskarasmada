@@ -1,0 +1,14 @@
+**
+!package*.json
+!apps/*/package.json
+!apps/*/tsconfig*.json
+!apps/api/nest-cli.json
+!apps/api/assets/templates/**
+!apps/api/prisma/schema.prisma
+!apps/api/prisma/migrations/**
+!apps/api/prisma/seed.ts
+!apps/*/src/**
+!apps/web/index.html
+!apps/web/public/**
+!apps/web/vite.config.ts
+!ops/render/start.sh

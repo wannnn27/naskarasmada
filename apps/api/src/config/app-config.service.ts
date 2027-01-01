@@ -54,6 +54,10 @@ export class AppConfigService {
     return this.config.get('WEB_ORIGIN', { infer: true });
   }
 
+  get storageDriver() {
+    return this.config.get('STORAGE_DRIVER', { infer: true });
+  }
+
   get storageRoot(): string {
     return this.config.get('STORAGE_ROOT', { infer: true });
   }

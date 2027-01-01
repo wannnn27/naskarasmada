@@ -41,7 +41,6 @@ interface ArchiveCodeOption {
   keterangan: string;
 }
 
-
 interface EditorValues {
   key: string;
   label: string;
@@ -196,7 +195,7 @@ function TemplateEditorDialog({
         if (values.badge.trim()) form.set('badge', values.badge.trim());
         if (file) form.set('file', file);
         await request('/letter-templates', { method: 'POST', body: form });
-        toast.success('Template kustom dibuat.');
+        toast.success('Template aktif dan tersedia di katalog surat.');
       }
       onSaved();
       onOpenChange(false);
@@ -216,7 +215,7 @@ function TemplateEditorDialog({
           <DialogDescription>
             {isEdit
               ? 'Perubahan metadata tidak mengubah dokumen historis. Unggah versi baru untuk memperbarui format.'
-              : 'Unggah DOCX dengan placeholder Docxtemplater. Sistem memvalidasi field wajib sebelum menyimpan.'}
+              : 'Unggah DOCX dengan placeholder Docxtemplater. Hapus data pribadi dari dokumen. Setelah validasi, template langsung tampil di katalog layanan aktif.'}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
@@ -638,7 +637,7 @@ export function TemplatesPage() {
       <PageHeader
         eyebrow="Panel Administrator"
         title="Template Surat"
-        description="Kelola template DOCX, versi, dan ketersediaan jenis surat. Setiap versi baru dikunci per surat yang dibuat."
+        description="Template aktif otomatis muncul di katalog saat layanan publik dibuka. Menonaktifkan template tidak mengubah arsip."
         actions={
           <>
             <Button variant="secondary" onClick={() => void syncBuiltins()} disabled={syncing}>
@@ -658,7 +657,9 @@ export function TemplatesPage() {
       />
 
       {requestedVersion && templatesQuery.isSuccess && !requestedTemplate && (
-        <p role="alert" className="mb-4 text-sm text-crimson">Template tidak ditemukan. Pilih template lain dari daftar.</p>
+        <p role="alert" className="mb-4 text-sm text-crimson">
+          Template tidak ditemukan. Pilih template lain dari daftar.
+        </p>
       )}
       <Card className="mb-4 p-4">
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
@@ -908,7 +909,9 @@ export function TemplatesPage() {
                   <div className="min-w-0">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       <strong className="text-brand-dark">Versi {version.version}</strong>
-                      {version.id === history.versionId && <Badge variant="success">Saat ini</Badge>}
+                      {version.id === history.versionId && (
+                        <Badge variant="success">Saat ini</Badge>
+                      )}
                     </div>
                     <p className="break-all text-sm">{version.originalFilename}</p>
                     <p className="text-xs text-ink-muted">{version.createdAt}</p>

@@ -35,8 +35,8 @@ const STEP_ITEMS = [
   },
   {
     icon: <CheckCircle2 className="h-4 w-4" />,
-    title: '4. Periksa ringkasan lalu unduh',
-    body: 'Ringkasan menampilkan data yang akan dimasukkan ke template. Unduh Word (.docx) sebagai format utama, atau PDF bila konversi server tersedia.',
+    title: '4. Periksa dan unduh surat',
+    body: 'Pilih Buat Pratinjau Surat. Koreksi isian atau personel di panel Edit surat, lalu pilih Perbarui pratinjau. Admin dapat mengubah nomor manual. Unduh Word atau PDF setelah surat benar.',
   },
 ];
 
@@ -48,7 +48,7 @@ export function GuidePage() {
         <PageHeader
           eyebrow="Layanan umum"
           title="Panduan Penggunaan"
-          description="Untuk surat yang memerlukan data siswa, guru, atau pegawai, hubungi Tata Usaha SMAN 2 Wonosari."
+          description="Pilih template, isi data, lalu periksa surat sebelum mengunduh."
           actions={
             <Button asChild>
               <Link to="/">Buka layanan surat</Link>
@@ -57,18 +57,18 @@ export function GuidePage() {
         />
         <Card>
           <CardHeader>
-            <CardTitle>Cara membuat surat umum</CardTitle>
+            <CardTitle>Cara membuat surat</CardTitle>
           </CardHeader>
           <CardContent>
             <ol className="list-decimal space-y-4 pl-5 text-sm leading-relaxed text-ink-secondary marker:font-bold marker:text-brand">
               <li>
-                Buka kategori Umum / Eksternal dan pilih jenis surat. Jika layanan ditutup atau
-                jenis surat tidak tersedia, hubungi Tata Usaha.
+                Pilih kategori Guru & Staf, Siswa / Murid, atau Umum / Eksternal. Jika layanan
+                ditutup atau jenis surat tidak tersedia, hubungi Tata Usaha.
               </li>
               <li>Isi kolom wajib sesuai keperluan. Hindari memasukkan data pribadi orang lain.</li>
               <li>
-                Periksa tujuan, tanggal, dan isi surat di ringkasan. Perbaiki kesalahan sebelum
-                mengunduh.
+                Periksa tujuan, tanggal, dan isi surat di pratinjau. Setelah memperbaiki isian,
+                pilih Perbarui pratinjau sebelum mengunduh.
               </li>
               <li>
                 Unduh Word atau PDF jika tersedia. Catat nomor surat yang muncul. Jika unduhan gagal
@@ -88,7 +88,11 @@ export function GuidePage() {
         description="Alur ringkas pembuatan surat, aturan penomoran, pengelolaan template, dan keamanan data untuk pengguna serta staf Tata Usaha."
         actions={
           <Button asChild>
-            {isAdmin ? <Link to="/admin/template">Kelola Template</Link> : <Link to="/">Buat Surat Sekarang</Link>}
+            {isAdmin ? (
+              <Link to="/admin/template">Kelola Template</Link>
+            ) : (
+              <Link to="/">Buat Surat Sekarang</Link>
+            )}
           </Button>
         }
       />
@@ -101,23 +105,31 @@ export function GuidePage() {
           <CardContent className="space-y-4">
             {isAdmin ? (
               <ol className="list-decimal space-y-3 pl-5 text-sm text-ink-secondary marker:text-brand">
-                <li>Untuk jenis surat baru, pilih Tambah Template pada dashboard dan unggah dokumen DOCX.</li>
-                <li>Untuk perubahan format, pilih template yang sudah ada lalu pilih Unggah Versi Baru.</li>
+                <li>
+                  Untuk jenis surat baru, pilih Tambah Template pada dashboard dan unggah dokumen
+                  DOCX.
+                </li>
+                <li>
+                  Untuk perubahan format, pilih template yang sudah ada lalu pilih Unggah Versi
+                  Baru.
+                </li>
                 <li>Periksa riwayat versi dan status aktif di halaman Template Surat.</li>
               </ol>
-            ) : STEP_ITEMS.map((item) => (
-              <div key={item.title} className="flex gap-3">
-                <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
-                  {item.icon}
-                </span>
-                <div>
-                  <p className="text-[13.5px] font-bold text-ink">{item.title}</p>
-                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-secondary">
-                    {item.body}
-                  </p>
+            ) : (
+              STEP_ITEMS.map((item) => (
+                <div key={item.title} className="flex gap-3">
+                  <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                    {item.icon}
+                  </span>
+                  <div>
+                    <p className="text-[13.5px] font-bold text-ink">{item.title}</p>
+                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-ink-secondary">
+                      {item.body}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
 
@@ -173,9 +185,9 @@ export function GuidePage() {
               <div className="flex items-start gap-2">
                 <Badge variant="success">PUBLIK</Badge>
                 <p className="flex-1">
-                  Bila layanan publik aktif, surat umum dapat dibuat tanpa akun. Pencarian siswa dan
-                  pegawai memerlukan akun staf. Riwayat, arsip, dan data master hanya dapat diakses
-                  staf yang login.
+                  Bila layanan publik aktif, pengunjung bisa mengisi sendiri identitas dan detail
+                  surat tanpa akun. Pencarian siswa dan pegawai memerlukan akun staf. Riwayat,
+                  arsip, dan data master hanya dapat diakses staf yang login.
                 </p>
               </div>
               <p className="flex gap-2 rounded-lg border border-line bg-subtle px-3 py-2 text-[12px] text-ink-muted">
@@ -227,9 +239,11 @@ export function GuidePage() {
           </CardHeader>
           <CardContent className="space-y-2.5 text-[13px] text-ink-secondary">
             <p>
-              Berkas final disimpan di penyimpanan privat di luar direktori publik dengan nama acak.
-              Unduhan hanya dapat dilakukan staf yang berwenang dan setiap berkas diverifikasi
-              checksum SHA-256-nya.
+              Untuk mengoreksi surat, buka Arsip, pilih Perbaiki, lalu unduh hasil revisi. Surat
+              asli tetap tersimpan. Hanya format final yang sudah diunduh masuk arsip. Draf dan
+              percobaan unduhan yang gagal tidak masuk arsip. Jika konfirmasi gagal, pilih Coba
+              arsipkan lagi. Unduhan hanya dapat dilakukan staf yang berwenang dan setiap berkas
+              diverifikasi checksum SHA-256-nya.
             </p>
             <p>
               Aktivitas penting seperti login, perubahan data, pembuatan surat, pembatalan, dan

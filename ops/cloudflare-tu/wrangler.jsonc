@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "sipena-tu-smada",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "preview_urls": false,
+  "containers": [
+    {
+      "name": "sipena-tu-api",
+      "class_name": "SipenaTu",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "tu": { "dockerfile": "./Dockerfile", "build_context": "../.." },
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "TU", "class_name": "SipenaTu" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SipenaTu"] }],
+}

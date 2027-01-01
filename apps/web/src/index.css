@@ -6,7 +6,7 @@
   --spacing-control: 2.75rem;
   --font-sans: 'Segoe UI', 'Noto Sans', system-ui, Arial, sans-serif;
 
-  --color-page: #f2f6fd;
+  --color-page: #edf8ff;
   --color-card: #ffffff;
   --color-subtle: #f8fafd;
   --color-muted: #ebf1fc;
@@ -17,10 +17,10 @@
   --color-ink-secondary: #475569;
   --color-ink-muted: #526176;
 
-  --color-brand: #1557c1;
-  --color-brand-dark: #103e99;
-  --color-brand-soft: #eaf3ff;
-  --color-brand-border: #b9d5ff;
+  --color-brand: #0066b8;
+  --color-brand-dark: #004884;
+  --color-brand-soft: #e4f5ff;
+  --color-brand-border: #acdfff;
 
   --color-emerald: #047857;
   --color-emerald-soft: #ecfdf5;
@@ -35,9 +35,9 @@
   --color-amber-soft: #fffbeb;
   --color-amber-border: #fde68a;
 
-  --color-violet: #6d28d9;
-  --color-violet-soft: #f5f3ff;
-  --color-violet-border: #ddd6fe;
+  --color-violet: #005b9e;
+  --color-violet-soft: #e5f6ff;
+  --color-violet-border: #b8e4ff;
 
   --shadow-card: 0 2px 8px rgba(15, 30, 51, 0.04);
   --shadow-float: 0 8px 24px -4px rgba(15, 30, 51, 0.08);
@@ -46,11 +46,11 @@
 
 @layer components {
   .sipena-blue {
-    background: linear-gradient(115deg, #092858 0%, #124db2 60%, #2478e4 100%);
+    background: linear-gradient(115deg, #003c78 0%, #0065b9 58%, #007ba8 100%);
   }
 
   .sipena-action {
-    background-image: linear-gradient(110deg, #1244ad, #1264d6);
+    background-image: linear-gradient(110deg, #004e99, #0076b5);
   }
 
   .sipena-action:hover {
@@ -119,7 +119,7 @@
   }
 
   ::selection {
-    background: #b9d5ff;
+    background: #acdfff;
     color: #102a51;
   }
 }
@@ -290,9 +290,10 @@
 }
 
 .public-portal {
-  background-image: linear-gradient(45deg, transparent 49%, #1557c108 49% 51%, transparent 51%),
-    linear-gradient(-45deg, transparent 49%, #1557c108 49% 51%, transparent 51%);
-  background-size: 36px 36px;
+  background-image: linear-gradient(45deg, transparent 49%, #0066b808 49% 51%, transparent 51%),
+    linear-gradient(-45deg, transparent 49%, #0066b808 49% 51%, transparent 51%),
+    linear-gradient(155deg, #d6edff, #f6fcff 70%);
+  background-size: 36px 36px, 36px 36px, cover;
 }
 
 .letter-option {
@@ -327,7 +328,7 @@
 }
 
 .admin-sidebar {
-  background: linear-gradient(165deg, #123f87, #0a285a 58%, #071e43);
+  background: linear-gradient(165deg, #005a9e, #003e77 58%, #002852);
 }
 
 .admin-workspace .workspace-heading {
@@ -351,4 +352,18 @@
   .admin-workspace .records tr:is(:hover, :focus-within) td[data-label='Aksi']:last-child {
     background: var(--color-brand-soft);
   }
+}
+
+.demo-print { display: none; }
+
+@media print {
+  body:has(> .demo-print) > :not(.demo-print) { display: none !important; }
+  body:has(> .demo-print) { background: white; overflow: visible !important; }
+  .demo-print { display: block; font: 11pt/1.55 sans-serif; overflow-wrap: anywhere; }
+  .demo-print::before { content: 'SIPENA   /   DEMO'; color: #0066b8; font-weight: bold; }
+  .demo-print h1 { font-size: 20pt; font-weight: bold; }
+  .demo-print dl { margin: 1.5rem 0; }
+  .demo-print dl div { display: grid; grid-template-columns: 32% 1fr; border-top: 1px solid #ccddee; padding: 0.5rem 0; break-inside: avoid; }
+  .demo-print dt { font-weight: bold; }
+  .demo-print dd { white-space: pre-wrap; }
 }

@@ -6,14 +6,27 @@ import { TemplateGallery } from './template-gallery';
 
 function example(category: Category, label: string): LetterTemplate {
   return {
-    id: category, key: category, category, label, description: '', signer: 'KEPSEK',
+    id: category,
+    key: category,
+    category,
+    label,
+    description: '',
+    signer: 'KEPSEK',
     personMode: category === 'UMUM' ? 'NONE' : 'SINGLE',
-    isBuiltin: true, active: true, fields: [], maxPeople: null, icon: null, badge: null,
-    version: null, versionId: null, versionCreatedAt: null, sourceFilename: null,
+    isBuiltin: true,
+    active: true,
+    fields: [],
+    maxPeople: null,
+    icon: null,
+    badge: null,
+    version: null,
+    versionId: null,
+    versionCreatedAt: null,
+    sourceFilename: null,
   };
 }
 
-it('menampilkan layanan guru dan siswa serta mengizinkan publik memilih surat umum', () => {
+it('pengunjung bisa memilih template aktif dari semua kategori', () => {
   const select = vi.fn();
   const templates = [
     example('GURU', 'Surat Cuti'),
@@ -23,17 +36,24 @@ it('menampilkan layanan guru dan siswa serta mengizinkan publik memilih surat um
   function Gallery() {
     const [category, setCategory] = useState<Category>('UMUM');
     return (
-      <TemplateGallery templates={templates} isStaff={false} category={category}
-        selectedKey={null} onCategoryChange={setCategory} onSelect={select} />
+      <TemplateGallery
+        templates={templates}
+        category={category}
+        selectedKey={null}
+        onCategoryChange={setCategory}
+        onSelect={select}
+      />
     );
   }
   render(<Gallery />);
   fireEvent.change(screen.getByLabelText('Cari jenis surat'), { target: { value: 'undangan' } });
-  for (const [tab, title] of [[/Guru/, 'Surat Cuti'], [/Siswa/, 'Surat Dispensasi']] as const) {
+  for (const [tab, title] of [
+    [/Guru/, 'Surat Cuti'],
+    [/Siswa/, 'Surat Dispensasi'],
+  ] as const) {
     fireEvent.click(screen.getByRole('tab', { name: tab }));
-    fireEvent.click(screen.getByRole('heading', { name: title }));
-    expect(screen.getByText('Dilayani Tata Usaha')).toBeTruthy();
-    expect(select).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }));
+    expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ label: title }));
   }
   fireEvent.click(screen.getByRole('tab', { name: /Umum/ }));
   fireEvent.click(screen.getByRole('button', { name: /Surat Undangan/ }));

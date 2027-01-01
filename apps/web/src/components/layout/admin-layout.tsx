@@ -1,3 +1,4 @@
+import { cloudDemo } from '@/lib/cloud-demo';
 import {
   Archive,
   BookOpen,
@@ -66,7 +67,9 @@ function NavItemLink({ item }: { item: NavItem }) {
       className={({ isActive }) =>
         cn(
           'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition-colors',
-          isActive ? 'bg-white text-brand-dark shadow-card' : 'text-blue-50 hover:bg-white/10 hover:text-white',
+          isActive
+            ? 'bg-white text-brand-dark shadow-card'
+            : 'text-blue-50 hover:bg-white/10 hover:text-white',
         )
       }
     >
@@ -85,12 +88,17 @@ export function AdminLayout() {
   const items = WORKSPACE_ITEMS.filter((item) => !item.adminOnly || isAdmin);
 
   const { pathname } = useLocation();
-  const current = items.find((item) =>
-    pathname === item.to || (!item.end && pathname.startsWith(item.to + '/')),
+  const current = items.find(
+    (item) => pathname === item.to || (!item.end && pathname.startsWith(item.to + '/')),
   );
 
   const handleLogout = async () => {
     await logout();
+    if (cloudDemo) {
+      // Start a fresh public view after the demo admin session is cleared.
+      window.location.replace('/');
+      return;
+    }
     navigate('/login');
   };
 
@@ -160,26 +168,26 @@ export function AdminLayout() {
             {items.map((item) => (
               <NavItemLink key={item.to} item={item} />
             ))}
-            {!isAdmin && (
-              <>
-                <p className="hidden px-3 pb-1 pt-3 text-xs font-medium text-blue-200 lg:block">
-                  Penerbitan surat
-                </p>
-                <NavLink
-                  to="/"
-                  className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold border border-blue-300/40 bg-blue-500/25 text-white transition-colors hover:bg-blue-500/50"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  <span>Buat surat</span>
-                </NavLink>
-              </>
+            <>
+              <p className="hidden px-3 pb-1 pt-3 text-xs font-medium text-blue-200 lg:block">
+                Penerbitan surat
+              </p>
+              <NavLink
+                to="/"
+                className="flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold border border-blue-300/40 bg-blue-500/25 text-white transition-colors hover:bg-blue-500/50"
+              >
+                <ExternalLink className="h-4 w-4" />
+                <span>Buat surat</span>
+              </NavLink>
+            </>
+            {import.meta.env.MODE !== 'preview' && (
+              <NavLink
+                to="/ubah-password"
+                className="rounded-lg px-3 py-2 text-sm text-white lg:hidden"
+              >
+                Ganti password
+              </NavLink>
             )}
-            <NavLink
-              to="/ubah-password"
-              className="rounded-lg px-3 py-2 text-sm text-white lg:hidden"
-            >
-              Ganti password
-            </NavLink>
           </nav>
         </div>
 
@@ -190,17 +198,17 @@ export function AdminLayout() {
             </span>
             <span className="min-w-0 leading-tight">
               <strong className="block truncate text-sm text-white">{user?.username}</strong>
-              <small className="block text-xs text-blue-100">
-                {user?.role}
-              </small>
+              <small className="block text-xs text-blue-100">{user?.role}</small>
             </span>
           </div>
-          <NavLink
-            to="/ubah-password"
-            className="mt-1 block rounded-lg p-2 text-xs font-semibold text-blue-100 hover:bg-white/10"
-          >
-            Ganti password
-          </NavLink>
+          {import.meta.env.MODE !== 'preview' && (
+            <NavLink
+              to="/ubah-password"
+              className="mt-1 block rounded-lg p-2 text-xs font-semibold text-blue-100 hover:bg-white/10"
+            >
+              Ganti password
+            </NavLink>
+          )}
           <Button
             variant="ghost"
             size="sm"

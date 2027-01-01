@@ -232,6 +232,12 @@ model Letter {
   primaryStudentId  String?
   recipients       LetterRecipient[]
   files            ArchiveFile[]
+  pendingDownloads PendingDownload[]
+  revisionOfId     String?
+  revisionOf       Letter? @relation("LetterRevisions", fields: [revisionOfId], references: [id], onDelete: SetNull)
+  revisions        Letter[] @relation("LetterRevisions")
+
+  @@index([revisionOfId])
 
   @@index([createdAt])
   @@index([status, updatedAt])
@@ -261,6 +267,20 @@ model LetterRecipient {
   @@unique([letterId, position])
   @@index([employeeId])
   @@index([studentId])
+}
+
+// Temporary bytes awaiting browser acknowledgement. Never queried as archives.
+model PendingDownload {
+  id        String        @id @default(uuid())
+  letterId  String
+  format    ArchiveFormat
+  filename  String        @db.VarChar(255)
+  content   Bytes
+  createdAt DateTime      @default(now())
+  letter    Letter        @relation(fields: [letterId], references: [id], onDelete: Cascade)
+
+  @@unique([letterId, format])
+  @@index([createdAt])
 }
 
 model ArchiveFile {
@@ -309,4 +329,9 @@ model AuditLog {
   @@index([action, createdAt])
   @@index([entityType, entityId])
   @@index([actorName])
+}
+
+model PrivateFile {
+  key     String @id @db.VarChar(500)
+  content Bytes
 }

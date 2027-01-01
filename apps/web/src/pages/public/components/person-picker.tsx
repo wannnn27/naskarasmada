@@ -34,11 +34,13 @@ export function PersonPicker({
 
   const search = useQuery({
     queryKey: ['person-search', kategori, debounced],
-    queryFn: ({ signal }) =>
-      request<{ items: PersonSearchResult[] }>(
-        `/public/search?q=${encodeURIComponent(debounced)}&kategori=${kategori}&limit=15`,
-        { signal },
-      ),
+    queryFn: async ({ signal }) =>
+      import.meta.env.MODE === 'preview'
+        ? (await import('../portfolio')).demoPeople(kategori, debounced)
+        : request<{ items: PersonSearchResult[] }>(
+            `/public/search?q=${encodeURIComponent(debounced)}&kategori=${kategori}&limit=15`,
+            { signal },
+          ),
     enabled: debounced.length >= 2,
     staleTime: 30_000,
   });
@@ -126,7 +128,11 @@ export function PersonPicker({
             : search.isError
               ? 'Pencarian tidak tersedia.'
               : debounced.length < 2
-                ? 'Ketik minimal 2 karakter, lalu pilih data resmi dari master sekolah.'
+                ? import.meta.env.MODE === 'preview'
+                  ? kategori === 'guru'
+                    ? 'Coba cari Bima, Rani, atau Dewi.'
+                    : 'Coba cari Alya, Raka, atau Dimas.'
+                  : 'Ketik minimal 2 karakter, lalu pilih data resmi dari master sekolah.'
                 : search.isFetching
                   ? 'Mencari data personel...'
                   : results.length === 0

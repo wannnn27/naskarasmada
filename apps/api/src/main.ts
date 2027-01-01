@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { Request, Response, NextFunction } from 'express';
+import path from 'node:path';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -8,12 +11,23 @@ import { AppConfigService } from './config/app-config.service';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log'],
   });
   const config = app.get(AppConfigService);
 
   configureHttp(app);
+
+  if (process.env.SERVE_WEB === '1') {
+    const root = path.resolve(__dirname, '../../web/dist');
+    app.useStaticAssets(root, { index: false, redirect: false });
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' || /^\/(api|health)(\/|$)/i.test(req.path) || !req.accepts('html')) {
+        return next();
+      }
+      res.sendFile('index.html', { root });
+    });
+  }
 
   if (config.swaggerEnabled) {
     const document = SwaggerModule.createDocument(
