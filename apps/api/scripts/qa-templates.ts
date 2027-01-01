@@ -7,6 +7,7 @@
 import { ConfigService } from '@nestjs/config';
 import { AppConfigService } from '../src/config/app-config.service';
 import type { Env } from '../src/config/env.validation';
+import { documentPreview } from '../src/modules/letters/document-preview';
 import { PdfService } from '../src/modules/letters/pdf.service';
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -127,6 +128,15 @@ async function main(): Promise<void> {
         .getZip()
         .generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
       const text = extractText(output);
+      const blocks = documentPreview(output);
+      const visible = blocks.flatMap(block => {
+        if (block.kind === 'image') return [];
+        return block.kind === 'paragraph' ? [block.text] : block.rows.flat();
+      }).join(' ');
+      if (!visible.includes('800.1.11/001/SMADA/2026') || !visible.includes('15 Januari 2026'))
+        problems.push('nomor atau tanggal hilang dari pratinjau');
+      if (definition.personMode === 'MULTIPLE' && !visible.includes(PEOPLE[1].nama))
+        problems.push('personel kedua hilang dari pratinjau');
       const name = definition.key + (withNip ? '-nip' : '-tanpa-nip');
       if (outputDir) await fs.writeFile(path.join(outputDir, name + '.docx'), output);
       if (requirePdf) {

@@ -10,6 +10,7 @@
     { "key": "username", "value": "admin" },
     { "key": "password", "value": "" },
     { "key": "csrfToken", "value": "" },
+    { "key": "downloadReceipt", "value": "" },
     { "key": "letterId", "value": "" },
     { "key": "requestId", "value": "postman-{{$timestamp}}" },
     { "key": "templateId", "value": "" },
@@ -152,8 +153,30 @@
                   "  pm.expect(id).to.be.a('string').and.not.empty;",
                   "  pm.expect(pm.response.headers.get('X-Letter-Number')).to.match(/SMADA/);",
                   "  pm.collectionVariables.set('letterId', id);",
+                  "  pm.collectionVariables.set('downloadReceipt', pm.response.headers.get('X-Download-Receipt'));",
                   "});"
                 ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Konfirmasi unduhan DOCX dan arsipkan",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-csrf-token", "value": "{{csrfToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/letters/{{letterId}}/confirm-download",
+            "body": { "mode": "raw", "raw": "{\"receipt\":\"{{downloadReceipt}}\"}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('Berkas sudah diarsipkan', () => pm.response.to.have.status(204));"]
               }
             }
           ]

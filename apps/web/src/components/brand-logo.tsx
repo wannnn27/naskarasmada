@@ -14,7 +14,7 @@ export function BrandLogo({
         className,
       )}
     >
-      <img src="/smada.png" alt="" className={cn('h-full w-full object-contain', imageClassName)} />
+      <img src={import.meta.env.BASE_URL + 'smada.png'} alt="" className={cn('h-full w-full object-contain', imageClassName)} />
     </span>
   );
 }

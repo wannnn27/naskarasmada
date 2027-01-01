@@ -1,6 +1,6 @@
 # Panduan Operasional E-Surat SMADA
 
-Panduan ini ditujukan kepada pengguna Tata Usaha dan administrator teknis SMAN 2 Wonosari. Pembaruan alur akses: 17 Desember 2026.
+Panduan ini ditujukan kepada pengguna Tata Usaha dan administrator teknis SMAN 2 Wonosari.
 
 ## Batas penggunaan
 
@@ -25,18 +25,31 @@ menambahkan template DOCX lain dari menu **Template Surat** (`/admin/template`).
 
 Template bawaan berada di apps/api/assets/templates. Kelola versi melalui Template Surat.
 
-Ringkasan di layar adalah ringkasan data tervalidasi, bukan tampilan halaman Word. DOCX hasil generate belum dianggap final sampai diperiksa dan disetujui sesuai prosedur sekolah.
+Pratinjau menampilkan halaman PDF. Gunakan tombol + dan − untuk memperbesar atau memperkecil, lalu klik persentase untuk menyesuaikan lebar. Gunakan panah untuk berpindah halaman. Pilih **Unduh PDF** untuk mempertahankan tata letak. Word dapat menata ulang halaman sesuai font dan aplikasi. Jika muncul **Pratinjau teks saja**, pilih **Coba lagi** untuk memeriksa tata letak sebelum mengunduh. Persetujuan resmi tetap mengikuti prosedur sekolah.
 
 ## Peran dan tanggung jawab
 
 | Peran | Tanggung jawab minimum |
 | --- | --- |
-| Pengunjung | Hubungi TU atau gunakan surat umum bila layanan dibuka. Pencarian personel memerlukan akun staf. |
+| Pengunjung | Pilih template aktif dan isi sendiri identitas saat layanan mandiri dibuka. Pencarian data master memerlukan akun staf. |
 | Operator TU (`operator`, dengan login) | Membuat dan memeriksa surat, mencari data master, melihat detail riwayat, dan mengekspor rekap; tidak dapat memakai nomor manual, membatalkan, atau mengelola template |
 | Administrator (`admin`, dengan login) | Menjaga service, akun, TLS, data master, template, backup/restore; dapat melihat riwayat, mengekspor, memakai nomor manual, membatalkan, dan menambah template |
 | Pemilik data/pimpinan | Menetapkan hak akses, retensi, kebijakan nomor surat, penerimaan pilot, dan respons insiden data pribadi |
 
 Masuk dengan akun masing-masing dan ganti password sementara. Keluar dari akun akan mengakhiri seluruh sesi akun tersebut.
+
+## Layanan mandiri dan layanan TU
+
+Saat layanan mandiri aktif, pengunjung dapat memilih template guru, siswa atau umum.
+Isi identitas sesuai dokumen pribadi. Sistem tidak mencari atau memperbarui data
+master dari isian publik. Periksa informasi tersebut sebelum pengesahan surat.
+Petugas masuk melalui **Masuk TU** lalu memilih **Buat surat** untuk membantu
+pemohon menggunakan data master.
+
+Di **Template Surat**, unggah DOCX yang sudah dibersihkan dari data pribadi
+dan contoh identitas. Template yang lolos validasi langsung aktif. Katalog
+terbuka akan diperbarui dalam 30 detik atau saat jendela kembali aktif.
+Menonaktifkan template menyembunyikannya dari katalog tanpa menghapus arsip.
 
 ## Aturan keamanan data
 
@@ -109,9 +122,9 @@ Jika ada dua nama mirip, gunakan nomor identitas sebagai pembeda. Bila orang tid
 - Secara normal, **kosongkan nomor surat manual** agar server mengalokasikan nomor unik ketika dokumen dibuat.
 - Hanya role admin dapat memakai nomor manual setelah mendapat nomor dari pejabat pengelola. Operator tidak dapat melewati pembatasan ini.
 
-### 4. Periksa Ringkasan Data
+### 4. Periksa dan koreksi draf
 
-Buka Ringkasan Data dan cocokkan:
+Pilih **Buat Pratinjau Surat**. Periksa hal berikut.
 
 - jenis surat dan identitas subjek;
 - tanggal;
@@ -120,14 +133,14 @@ Buka Ringkasan Data dan cocokkan:
 - nama/peran penandatangan;
 - nomor manual bila digunakan.
 
-Nomor otomatis baru dialokasikan saat tombol unduh/generate dijalankan, sehingga ringkasan dapat menampilkan penanda nomor otomatis.
+Gunakan **Edit surat** untuk memperbaiki detail atau personel, lalu pilih **Perbarui pratinjau**. Admin dapat mengoreksi nomor di kolom **Nomor Surat Manual**. Nomor otomatis yang tampil masih sementara. Jika nomor sudah dipakai petugas lain, perbarui pratinjau dan periksa nomor baru.
 
-### 5. Generate dan unduh
+### 5. Unduh surat final
 
 - Klik unduh satu kali dan tunggu status selesai.
 - Catat nomor surat yang dikembalikan aplikasi.
 - Jika koneksi terputus setelah klik, periksa menu Riwayat sebelum mencoba lagi. Jangan mengulang berkali-kali atau membuat form baru karena dapat menghasilkan reservasi nomor berbeda.
-- Aplikasi mencatat metadata riwayat, tetapi tidak menjadi penyimpanan permanen DOCX hasil pengguna. Simpan file yang terunduh ke lokasi arsip resmi.
+- Setelah unduhan dikonfirmasi, aplikasi menyimpan format yang diunduh di **Arsip Surat** dan mengunci isi surat. Draf tidak masuk arsip. Jika konfirmasi gagal, pilih **Coba arsipkan lagi** sebelum menutup halaman. Simpan juga file sesuai prosedur kearsipan sekolah.
 
 ### 6. Pemeriksaan DOCX wajib
 
@@ -155,7 +168,13 @@ Setelah disetujui, simpan DOCX/PDF final sesuai tata nama, klasifikasi, retensi,
 - **Ekspor hasil** mengekspor CSV sesuai filter aktif. Simpan CSV sebagai PII di lokasi terbatas dan hapus dari Downloads setelah dipindahkan.
 - Pembatalan hanya untuk admin. Buka tindakan **Batalkan**, isi alasan minimal lima karakter, lalu centang konfirmasi bahwa nomor tidak dapat dipakai kembali.
 - Pembatalan tidak menghapus record dan tidak membuat nomor dapat digunakan ulang.
-- Untuk surat pengganti, batalkan sesuai SOP lalu buat surat baru. Catat hubungan nomor lama-baru pada register resmi karena kandidat belum memiliki relasi koreksi digital.
+### 9. Perbaikan dari arsip
+
+1. Masuk sebagai admin dan buka **Arsip Surat → Perbaiki** atau **Riwayat Surat → Detail → Perbaiki surat**.
+2. Periksa isian lama. Jika format berubah, formulir memakai template aktif terbaru. Periksa ulang bagian yang berubah dan lengkapi isian baru.
+3. Pertahankan nomor yang ditampilkan untuk koreksi pada surat yang sama. Jika prosedur sekolah mengharuskan nomor baru, ganti nomornya atau kosongkan agar nomor dialokasikan otomatis.
+4. Buat pratinjau, periksa hasil, lalu unduh. Versi sebelumnya tetap tersedia. Detail surat menghubungkan kedua versi setelah unduhan dikonfirmasi.
+5. Lakukan koreksi berikutnya dari versi terakhir. Surat yang dibatalkan tidak dapat diperbaiki. Ikuti prosedur sekolah untuk penggantian surat yang dibatalkan.
 
 ## Menangani kesalahan
 

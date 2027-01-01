@@ -1,0 +1,18 @@
+{
+  "name": "sipena-tu-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test access.test.mjs backend.test.mjs",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/preview",
+    "deploy": "wrangler deploy",
+    "check:worker": "wrangler deploy --dry-run --outdir .wrangler/preview --containers-rollout=none",
+    "bootstrap": "node bootstrap.cjs"
+  },
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

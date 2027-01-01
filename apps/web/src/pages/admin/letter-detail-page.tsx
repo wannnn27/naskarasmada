@@ -14,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import * as React from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ErrorBlock, LoadingBlock, StatusBadge } from '@/components/status-badges';
 import { PageHeader } from '@/components/page-header';
@@ -135,6 +135,8 @@ export function LetterDetailPage() {
   }
 
   const letter = query.data;
+  const hasWord = letter.files.some((file) => file.format === 'DOCX');
+  const canViewPdf = hasWord || letter.files.some((file) => file.format === 'PDF');
   const payloadFields =
     letter.payload && typeof letter.payload.fields === 'object' && letter.payload.fields
       ? (letter.payload.fields as Record<string, unknown>)
@@ -159,14 +161,24 @@ export function LetterDetailPage() {
           <>
             <StatusBadge status={letter.status} />
             <Badge variant="brand">Versi template {letter.templateVersion ?? '—'}</Badge>
-            {letter.status === 'CANCELLED' && <Badge variant="warning">Nomor tidak dipakai ulang</Badge>}
+            {letter.status === 'CANCELLED' && (
+              <Badge variant="warning">Nomor tidak dipakai ulang</Badge>
+            )}
           </>
         }
         title={letter.letterNumber ?? 'Nomor belum dialokasikan'}
         description={`${categoryLabel(letter.category)} · dibuat ${letter.createdAtDisplay} oleh ${letter.actorName}`}
         actions={
           <>
-            {letter.files.some((file) => file.format === 'DOCX') ? (
+            {isAdmin &&
+              letter.status === 'GENERATED' &&
+              letter.files.length > 0 &&
+              !letter.latestRevision && (
+                <Button asChild>
+                  <Link to={'/perbaiki/' + id}>Perbaiki surat</Link>
+                </Button>
+              )}
+            {hasWord ? (
               <Button
                 variant="secondary"
                 onClick={() => void download('docx')}
@@ -176,7 +188,7 @@ export function LetterDetailPage() {
                 Word
               </Button>
             ) : null}
-            {letter.files.some((file) => file.format === 'DOCX') ? (
+            {canViewPdf ? (
               <Button
                 variant="secondary"
                 onClick={() => void download('pdf')}
@@ -186,9 +198,7 @@ export function LetterDetailPage() {
                 PDF
               </Button>
             ) : null}
-            {letter.files.some((file) => file.format === 'DOCX') && (
-              <Button onClick={() => setPreviewOpen(true)}>Pratinjau PDF</Button>
-            )}
+            {canViewPdf && <Button onClick={() => setPreviewOpen(true)}>Pratinjau PDF</Button>}
             {isAdmin && letter.status !== 'CANCELLED' ? (
               <Button variant="danger" onClick={() => setCancelOpen(true)}>
                 <Ban className="h-4 w-4" /> Batalkan Surat
@@ -198,6 +208,23 @@ export function LetterDetailPage() {
         }
       />
 
+      {(letter.revisionOf || letter.latestRevision) && (
+        <section className="mb-4 flex flex-wrap gap-4 rounded-xl bg-brand-soft px-4 py-3 text-sm text-brand">
+          {letter.revisionOf && (
+            <Link className="font-semibold underline" to={'/admin/riwayat/' + letter.revisionOf.id}>
+              Lihat versi sebelumnya · {letter.revisionOf.letterNumber}
+            </Link>
+          )}
+          {letter.latestRevision && (
+            <Link
+              className="font-semibold underline"
+              to={'/admin/riwayat/' + letter.latestRevision.id}
+            >
+              Lihat hasil perbaikan · {letter.latestRevision.letterNumber}
+            </Link>
+          )}
+        </section>
+      )}
       <Dialog
         open={previewOpen}
         onOpenChange={(open) => {
@@ -220,13 +247,15 @@ export function LetterDetailPage() {
             <LoadingBlock label="Menyiapkan PDF…" />
           )}
           <DialogFooter>
-            <Button
-              variant="secondary"
-              onClick={() => void download('docx')}
-              disabled={!!downloading}
-            >
-              Unduh Word
-            </Button>
+            {hasWord && (
+              <Button
+                variant="secondary"
+                onClick={() => void download('docx')}
+                disabled={!!downloading}
+              >
+                Unduh Word
+              </Button>
+            )}
             {pdfUrl && (
               <Button asChild>
                 <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
@@ -264,71 +293,57 @@ export function LetterDetailPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle><Info /> Informasi Surat</CardTitle>
+              <CardTitle>
+                <Info /> Informasi Surat
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Nomor Surat
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Nomor Surat</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-ink">
                     <Hash className="h-3.5 w-3.5 text-brand" />
                     {letter.letterNumber ?? '—'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Tanggal Surat
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Tanggal Surat</dt>
                   <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-ink">
                     <CalendarDays className="h-3.5 w-3.5 text-brand" />
                     {formatDateOnly(letter.letterDate)}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Pemohon
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Pemohon</dt>
                   <dd className="mt-0.5 font-semibold text-ink">{letter.applicantName}</dd>
                   {letter.applicantIdentifier ? (
                     <dd className="text-xs text-ink-muted">{letter.applicantIdentifier}</dd>
                   ) : null}
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Kode Klasifikasi
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Kode Klasifikasi</dt>
                   <dd className="mt-0.5 font-semibold tabular-nums text-ink">
                     {letter.archiveCode}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Keperluan
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Keperluan</dt>
                   <dd className="mt-0.5 text-ink-secondary">{letter.purpose || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Dibuat oleh
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Dibuat oleh</dt>
                   <dd className="mt-0.5 text-ink-secondary">
                     {letter.actorName} · {letter.actorRole}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    ID Permintaan
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">ID Permintaan</dt>
                   <dd className="mt-0.5 break-all font-mono text-[11.5px] text-ink-muted">
                     {letter.requestId}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs font-medium text-ink-muted">
-                    Terakhir diperbarui
-                  </dt>
+                  <dt className="text-xs font-medium text-ink-muted">Terakhir diperbarui</dt>
                   <dd className="mt-0.5 text-ink-secondary">{letter.createdAtDisplay}</dd>
                 </div>
               </dl>
@@ -337,7 +352,9 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle><ClipboardList /> Data Isian Surat</CardTitle>
+              <CardTitle>
+                <ClipboardList /> Data Isian Surat
+              </CardTitle>
             </CardHeader>
             <CardContent>
               {fieldEntries.length === 0 ? (
@@ -359,14 +376,14 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle><Users /> Personel Tercantum</CardTitle>
+              <CardTitle>
+                <Users /> Personel Tercantum
+              </CardTitle>
               <span className="text-[12px] text-ink-muted">{letter.recipients.length} orang</span>
             </CardHeader>
             {letter.recipients.length === 0 ? (
               <CardContent>
-                <p className="text-sm text-ink-muted">
-                  Template ini tidak memuat data personel.
-                </p>
+                <p className="text-sm text-ink-muted">Template ini tidak memuat data personel.</p>
               </CardContent>
             ) : (
               <ul className="divide-y divide-line">
@@ -395,14 +412,23 @@ export function LetterDetailPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle><Archive /> Berkas Arsip</CardTitle>
+              <CardTitle>
+                <Archive /> Berkas Arsip
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               {letter.files.length === 0 ? (
                 <p className="text-sm text-ink-muted">Belum ada berkas yang tersimpan.</p>
               ) : (
                 letter.files.map((file) => (
-                  <div key={file.format} className={file.format === 'PDF' ? 'rounded-lg border border-violet-border bg-violet-soft p-3' : 'rounded-lg border border-brand-border bg-brand-soft p-3'}>
+                  <div
+                    key={file.format}
+                    className={
+                      file.format === 'PDF'
+                        ? 'rounded-lg border border-violet-border bg-violet-soft p-3'
+                        : 'rounded-lg border border-brand-border bg-brand-soft p-3'
+                    }
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <Badge variant={file.format === 'PDF' ? 'violet' : 'brand'}>
                         {file.format}
@@ -441,7 +467,9 @@ export function LetterDetailPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle><FileText /> Template Terpakai</CardTitle>
+              <CardTitle>
+                <FileText /> Template Terpakai
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between gap-2">

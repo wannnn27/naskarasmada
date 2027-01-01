@@ -4,13 +4,21 @@ React dan Vite menyajikan wizard serta rute admin yang dimuat sesuai kebutuhan. 
 
 ## Akses
 
-Guard global membatasi laju, memverifikasi JWT dan tokenVersion terhadap akun aktif, memeriksa peran, lalu memeriksa CSRF. Akun dengan password sementara hanya dapat memakai operasi autentikasi. Logout dan penggantian password mencabut seluruh sesi akun. JWT tidak diperpanjang otomatis. Pencarian personel selalu membutuhkan sesi staf. Pembuatan surat umum tanpa personel perlu diaktifkan secara eksplisit.
+Guard global membatasi laju, memverifikasi JWT dan tokenVersion terhadap akun aktif, memeriksa peran, lalu memeriksa CSRF. Akun dengan password sementara hanya dapat memakai operasi autentikasi. Logout dan penggantian password mencabut seluruh sesi akun. JWT tidak diperpanjang otomatis. Pencarian personel selalu membutuhkan sesi staf. Layanan mandiri untuk semua kategori memerlukan PUBLIC_LETTERS_ENABLED=1. Pengunjung mengisi manualPeople sesuai template. Data yang diberikan tidak ditautkan ke master sekolah.
 
 ## Penerbitan
 
-LetterContextService mengambil data personel sekaligus dan menyusun ulang sesuai pilihan pengguna. LettersService mengunci requestId dalam transaksi PostgreSQL, memeriksa hash dan versi template, lalu mengalokasikan nomor dengan NumberCounter per kode dan tahun. Kunci transaksi tambahan pada nomor yang dinormalisasi melindungi benturan manual dan otomatis. Kode arsip bersifat tetap. Tidak ada migrasi skema baru.
+LetterContextService mengambil data personel sesuai urutan pilihan pengguna. LibreOffice mengonversi DOCX ke PDF untuk pratinjau. PDF.js menampilkan halaman PDF sesuai ukuran dan posisi asli. Blok isi Word tetap tersedia untuk pembaca layar dan tampilan teks jika konversi atau penampil PDF gagal. Proses API menyimpan pasangan DOCX dan PDF di memori hingga 15 menit dengan batas total 32 MiB. Unduhan memakai berkas yang sama jika versi template, data, dan nomor cocok. Jika cache terhapus, server merender ulang dari data tervalidasi. Nomor otomatis yang dilihat staf masih sementara. Pengguna publik melihat penanda nomor otomatis. Draf tidak menulis riwayat, counter, atau arsip.
 
-Setelah commit, berkas DOCX disimpan di STORAGE_ROOT dan dicatat dalam ArchiveFile. Status GENERATED menandakan DOCX tersimpan. PDF merupakan hasil turunan. Status RENDERING lebih dari sepuluh menit berubah menjadi FAILED saat startup atau saat riwayat dibaca. Pengulangan requestId dan payload yang identik dapat mengambil kembali pekerjaan gagal tanpa mengalokasikan nomor baru. Rekonsiliasi berkas fisik dengan database setelah gangguan karena filesystem dan PostgreSQL tidak berbagi transaksi.
+Saat pengguna mengunduh, LettersService mengunci requestId dalam transaksi PostgreSQL dan mengalokasikan nomor dengan NumberCounter per kode dan tahun. Kunci tambahan pada nomor yang dinormalisasi mencegah benturan manual dan otomatis. Web mengirim previewHash untuk memeriksa data, versi template, dan nomor yang ditampilkan. Jika berubah, transaksi dibatalkan dan pengguna harus memperbarui pratinjau. Jika PDF gagal, pengguna dapat mengambil Word dengan requestId dan isian yang sama tanpa mengalokasikan nomor baru.
+
+Status GENERATED menandakan format yang diminta siap dikirim. PendingDownload menampung berkas sampai browser mengonfirmasi penerimaan setelah membaca seluruh respons dan memulai penyimpanan. Browser tidak melaporkan pembatalan dialog simpan atau hasil penulisan ke disk. Konfirmasi menggunakan X-Download-Receipt dan identitas pembuat. Server mengunci surat, menyimpan byte yang sama ke penyimpanan privat, menulis ArchiveFile, dan menghapus salinan sementara. Konfirmasi ulang tidak menggandakan arsip. PDF sementara untuk pratinjau riwayat tidak menambah berkas arsip.
+
+PendingDownload yang berusia lebih dari 24 jam dibersihkan saat server mulai dan saat pembuatan unduhan berikutnya. Metadata surat tetap di riwayat untuk audit penomoran. Status RENDERING lebih dari sepuluh menit berubah menjadi FAILED saat startup atau saat riwayat dibaca. Setelah gangguan, cocokkan berkas fisik dengan database karena filesystem dan PostgreSQL tidak berbagi transaksi.
+
+## Revisi oleh admin
+
+Terapkan migrasi `20270101000000_letter_revisions` sebelum menjalankan rilis ini. Admin dapat menyertakan `revisionOfId` saat pratinjau dan unduhan untuk membuat revisi dari arsip aktif dengan jenis surat yang sama. Nomor yang sama hanya boleh dipertahankan melalui tautan revisi ini. Setiap koreksi memiliki requestId sendiri. Konfirmasi pertama mengunci surat asal dan memeriksa apakah sudah ada revisi aktif yang diarsipkan. Draf dan unduhan yang belum terkonfirmasi tidak menggantikan versi aktif. Riwayat mencatat setiap permintaan pembuatan surat, termasuk revisi.
 
 ## Pelaporan
 

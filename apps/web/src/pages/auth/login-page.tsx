@@ -88,7 +88,7 @@ export function LoginPage() {
               <span className="text-sm text-blue-100">SMAN 2 Wonosari</span>
             </span>
           </Link>
-          <img src="/surat.svg" alt="" className="hidden w-full lg:block" />
+          <img src={import.meta.env.BASE_URL + 'surat.svg'} alt="" className="hidden w-full lg:block" />
           <div className="hidden lg:block">
             <p className="text-3xl font-bold tracking-tight">Ruang kerja Tata Usaha</p>
             <p className="mt-3 text-base leading-relaxed text-blue-50">
@@ -101,6 +101,16 @@ export function LoginPage() {
           <Link to="/" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline">
             <ArrowLeft className="h-4 w-4" /> Kembali ke portal
           </Link>
+          {import.meta.env.MODE === 'preview' ? (
+            <div className="space-y-5">
+              <h1 className="text-3xl font-bold tracking-tight">Demo Administrator</h1>
+              <p className="text-ink-secondary">Jelajahi dashboard, template surat, dan arsip dengan data fiktif. Tidak perlu akun atau kata sandi.</p>
+              <Button className="w-full" size="lg" onClick={() => {
+                setUser({ id: 'demo', username: 'admin.demo', role: 'ADMIN', mustChangePassword: false });
+                navigate('/admin', { replace: true });
+              }}>Masuk sebagai Admin <ArrowRight className="h-4 w-4" /></Button>
+            </div>
+          ) : (
           <div>
             <h1 className="text-3xl font-bold tracking-tight">
               {recovery ? 'Reset password' : 'Masuk sebagai staf'}
@@ -200,6 +210,7 @@ export function LoginPage() {
               Sesi berlaku maksimal 8 jam. Keluar dari akun setelah selesai.
             </p>
           </div>
+          )}
         </section>
       </div>
     </main>

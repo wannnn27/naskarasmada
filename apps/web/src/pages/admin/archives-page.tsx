@@ -28,6 +28,8 @@ export function ArchivesPage() {
   }, [debouncedQ, format]);
 
   const query = useQuery({
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
     queryKey: ['archives', page, debouncedQ, format],
     queryFn: () =>
       request<ArchiveListResponse>(
@@ -145,7 +147,7 @@ export function ArchivesPage() {
             description={
               hasFilters
                 ? 'Tidak ada berkas yang cocok dengan filter saat ini.'
-                : 'Berkas arsip akan muncul setelah surat berhasil dibuat dan diterbitkan.'
+                : 'Berkas akan muncul setelah unduhan surat final dikonfirmasi.'
             }
           />
         ) : (
@@ -203,6 +205,11 @@ export function ArchivesPage() {
                       </TD>
                       <TD data-label="Status">
                         <StatusBadge status={item.status} />
+                        {item.latestRevisionId ? (
+                          <Badge variant="neutral">Versi lama</Badge>
+                        ) : item.revisionOfId ? (
+                          <Badge variant="brand">Revisi</Badge>
+                        ) : null}
                       </TD>
                       <TD data-label="Ukuran" className="whitespace-nowrap tabular-nums">
                         {formatBytes(item.size)}
@@ -215,6 +222,11 @@ export function ArchivesPage() {
                       </TD>
                       <TD data-label="Aksi">
                         <div className="flex items-center justify-end gap-1">
+                          {item.status === 'GENERATED' && !item.latestRevisionId && (
+                            <Button variant="secondary" size="sm" asChild>
+                              <Link to={'/perbaiki/' + item.letterId}>Perbaiki</Link>
+                            </Button>
+                          )}
                           <Button variant="ghost" size="sm" asChild>
                             <Link to={'/admin/riwayat/' + item.letterId}>Detail</Link>
                           </Button>

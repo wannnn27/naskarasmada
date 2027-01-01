@@ -203,6 +203,7 @@ export async function generateLetter(body: unknown): Promise<GenerateResult> {
   return {
     blob: await response.blob(),
     filename: parseFilename(response.headers.get('Content-Disposition'), 'surat.docx'),
+    receipt: response.headers.get('X-Download-Receipt') ?? '',
     letterNumber: response.headers.get('X-Letter-Number') ?? '',
     letterId: response.headers.get('X-Letter-Id') ?? '',
   };

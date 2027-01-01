@@ -16,9 +16,10 @@ import { Request, Response } from 'express';
 import { LettersService } from './letters.service';
 import {
   CancelLetterDto,
+  ConfirmDownloadDto,
   GenerateLetterDto,
   LetterHistoryQueryDto,
-  PreviewLetterDto,
+  DocumentPreviewDto,
   ArchiveDownloadQueryDto,
 } from './dto/letter.dto';
 import { Public, Roles } from '../../common/decorators/auth.decorators';
@@ -41,7 +42,7 @@ export class LettersController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post('preview')
   @HttpCode(200)
-  preview(@Body() dto: PreviewLetterDto, @CurrentUser() user: AuthUser | undefined) {
+  preview(@Body() dto: DocumentPreviewDto, @CurrentUser() user: AuthUser | undefined) {
     return this.service.preview(dto, user);
   }
 
@@ -63,10 +64,24 @@ export class LettersController {
       'X-Letter-Id': file.letterId,
       'X-Letter-Number': file.letterNumber,
       'X-Letter-Status': file.status,
+      'X-Download-Receipt': file.receipt,
       'Access-Control-Expose-Headers':
-        'X-Letter-Id, X-Letter-Number, X-Letter-Status, Content-Disposition',
+        'X-Letter-Id, X-Letter-Number, X-Letter-Status, X-Download-Receipt, Content-Disposition',
     });
     return new StreamableFile(file.buffer);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post(':id/confirm-download')
+  @HttpCode(204)
+  async confirmDownload(
+    @Param('id') id: string,
+    @Body() dto: ConfirmDownloadDto,
+    @CurrentUser() user: AuthUser | undefined,
+    @Req() request: Request,
+  ) {
+    await this.service.confirmDownload(id, dto.receipt, user, requestMeta(request));
   }
 
   @ApiCookieAuth('esurat_session')

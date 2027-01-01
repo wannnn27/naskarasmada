@@ -33,7 +33,10 @@ Cara pakai:
 Catatan penting:
 
 - Generate publik mengembalikan **biner DOCX** dengan metadata di header
-  `X-Letter-Id`, `X-Letter-Number`, `X-Letter-Status`.
+  `X-Letter-Id`, `X-Letter-Number`, `X-Letter-Status`, `X-Download-Receipt`.
+- Pratinjau mengembalikan `pdfBase64` jika konversi berhasil. `document` memuat blok isi untuk pembaca layar dan tampilan teks cadangan. Untuk melihat nomor final setelah konfirmasi unduhan Word publik, kirim ulang isian yang sama ke endpoint pratinjau dengan `confirmedRequestId` berisi `requestId` unduhan. Gunakan hash draf awal untuk unduhan ulang publik.
+- Setelah koreksi, ulangi pratinjau dan sertakan `previewHash` terbaru saat generate. Respons 409 karena perubahan data atau nomor memerlukan pratinjau baru.
+- Setelah seluruh berkas diterima dan pengguna memulai penyimpanan, kirim `{"receipt":"<X-Download-Receipt>"}` ke `POST /api/letters/<X-Letter-Id>/confirm-download`. Respons 204 menandakan format tersebut sudah diarsipkan. Ulangi konfirmasi yang sama jika koneksi terputus.
 - Uji idempotensi: kirim ulang request *Generate surat publik (DOCX)* dengan
   `requestId` yang sama; server mengembalikan surat yang sama tanpa membuat nomor baru.
 - Permintaan PDF akan mengembalikan `200 application/pdf` bila LibreOffice tersedia,
@@ -54,8 +57,9 @@ Catatan penting:
 | GET | `/api/auth/me` | Sesi | Profil pengguna aktif |
 | POST | `/api/auth/change-password` | Sesi + CSRF | Ganti password |
 | GET | `/api/letters/types` | Publik | Template aktif (field internal disembunyikan) |
-| POST | `/api/letters/preview` | Staf atau layanan umum aktif + CSRF | Ringkasan surat tanpa penomoran |
-| POST | `/api/letters/generate` | Staf atau layanan umum aktif + CSRF | Buat surat, kembalikan DOCX/PDF |
+| POST | `/api/letters/preview` | Staf atau layanan umum aktif + CSRF | Render draf tanpa menyimpan atau mengalokasikan nomor |
+| POST | `/api/letters/generate` | Staf atau layanan umum aktif + CSRF | Kirim DOCX/PDF dan tanda terima |
+| POST | `/api/letters/:id/confirm-download` | Pembuat surat + CSRF | Konfirmasi unduhan dan arsipkan berkas |
 | GET | `/api/public/search` | Staf | Cari guru/siswa setelah login |
 | GET | `/api/letters/history` | ADMIN, OPERATOR | Riwayat + filter + paginasi |
 | GET | `/api/letters/history/export` | ADMIN, OPERATOR | Ekspor CSV |

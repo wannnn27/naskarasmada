@@ -57,6 +57,8 @@ export function HistoryPage() {
   const dateInvalid = !!start && !!end && start > end;
 
   const query = useQuery({
+    refetchInterval: 30000,
+    refetchOnWindowFocus: true,
     queryKey: ['letter-history', page, filters],
     queryFn: () =>
       request<Paginated<LetterHistoryItem>>(

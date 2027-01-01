@@ -1,12 +1,15 @@
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import { PublicServiceUnavailableException } from '../src/common/http/service-unavailable.exception';
 import { configureHttp } from '../src/config/configure-http';
 import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/database/prisma.service';
 import { StorageService } from '../src/storage/storage.service';
+import { LettersService } from '../src/modules/letters/letters.service';
+import { PdfService } from '../src/modules/letters/pdf.service';
 import { AuthService } from '../src/modules/auth/auth.service';
 
 /**
@@ -56,7 +59,9 @@ describe('E-Surat API (e2e)', () => {
   }
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
     app = moduleRef.createNestApplication();
     configureHttp(app);
     await app.init();
@@ -97,8 +102,12 @@ describe('E-Surat API (e2e)', () => {
       for (const key of [...files.map((file) => file.storageKey), ...createdStorageKeys]) {
         await storage.delete(key).catch(() => undefined);
       }
-      await prisma.letter.deleteMany({ where: { id: { in: createdLetterIds } } });
-      await prisma.letter.deleteMany({ where: { requestId: { startsWith: `e2e-${suffix}` } } });
+      await prisma.letter.deleteMany({
+        where: { id: { in: createdLetterIds } },
+      });
+      await prisma.letter.deleteMany({
+        where: { requestId: { startsWith: `e2e-${suffix}` } },
+      });
       await prisma.auditLog.deleteMany({
         where: {
           OR: [
@@ -154,7 +163,10 @@ describe('E-Surat API (e2e)', () => {
 
   it('menyajikan jenis surat aktif tanpa membocorkan field internal ke publik', async () => {
     const response = await request(app.getHttpServer()).get('/api/letters/types').expect(200);
-    const items = response.body.items as Array<{ key: string; fields: Array<{ name: string }> }>;
+    const items = response.body.items as Array<{
+      key: string;
+      fields: Array<{ name: string }>;
+    }>;
     expect(items.length).toBeGreaterThanOrEqual(13);
     const umum = items.find((item) => item.key === 'surat_pengantar_umum');
     expect(umum).toBeDefined();
@@ -195,7 +207,9 @@ describe('E-Surat API (e2e)', () => {
         .send({ ...payload, ...changes });
     await send({ fields: { ...payload.fields, lain: 'nilai' } }).expect(422);
     await send({ fields: { ...payload.fields, tujuan: ['nilai'] } }).expect(400);
-    await send({ fields: { ...payload.fields, tujuan: '<b>contoh</b>' } }).expect(422);
+    await send({
+      fields: { ...payload.fields, tujuan: '<b>contoh</b>' },
+    }).expect(422);
     await send({ kodeArsip: '000' }).expect(422);
     await send({ personId: '1234' }).expect(422);
   });
@@ -227,10 +241,136 @@ describe('E-Surat API (e2e)', () => {
       .set('x-csrf-token', csrf)
       .send(previewPayload())
       .expect(200);
+    expect(response.body.previewHash).toMatch(/^[0-9a-f]{64}$/);
+    if (process.env.REQUIRE_PDF === '1') {
+      expect(Buffer.from(response.body.pdfBase64, 'base64').subarray(0, 5).toString()).toBe(
+        '%PDF-',
+      );
+    }
+    expect(response.body.document).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'paragraph',
+          text: expect.stringContaining('Kantor Dinas Pendidikan'),
+        }),
+        expect.objectContaining({ kind: 'table' }),
+      ]),
+    );
     expect(response.body.archiveCode).toBeUndefined();
     expect(response.body.archiveCodeLabel).toBeUndefined();
     expect(response.body.number).toBe('Otomatis saat unduh');
     expect(JSON.stringify(response.body)).not.toContain('800.1.11');
+  });
+
+  it('publik mengisi identitas sendiri dan admin merevisi arsip tanpa menimpa berkas asli', async () => {
+    const guest = request.agent(app.getHttpServer());
+    const csrf = await csrfFor(guest);
+    const draft = {
+      templateKey: 'izin_murid',
+      tanggalSurat: '2027-01-01',
+      manualPeople: [{ nama: 'Siswa Fiktif', nis: '12345', kelas: 'XII' }],
+      fields: {
+        nama_wali: 'Wali Fiktif',
+        tanggal_mulai: '2027-01-01',
+        tanggal_selesai: '2027-01-02',
+        keperluan: 'Lomba',
+      },
+    };
+    const preview = (body: object) =>
+      guest.post('/api/letters/preview').set('x-csrf-token', csrf).send(body);
+    await preview({ ...draft, personId: '12345' }).expect(422);
+    await preview({ ...draft, manualPeople: [{ ...draft.manualPeople[0], nip: '1' }] }).expect(422);
+    await preview({
+      ...draft,
+      manualPeople: [{ ...draft.manualPeople[0], nama: ['nested'] }],
+    }).expect(400);
+    const first = await preview(draft).expect(200);
+    expect(first.body.recipients[0].name).toBe('Siswa Fiktif');
+    expect(JSON.stringify(first.body.document)).not.toContain('MURID CONTOH');
+    const svc = app.get(LettersService);
+    const meta = { ip: '127.0.0.1', userAgent: 'e2e' };
+    const admin = { id: adminId, username: adminUsername, role: 'ADMIN' as const, tokenVersion: 0 };
+    const original = await svc.generate(
+      {
+        ...draft,
+        previewHash: first.body.previewHash,
+        output: 'docx',
+        requestId: 'e2e-' + suffix + '-manual-person',
+      },
+      undefined,
+      meta,
+    );
+    createdLetterIds.push(original.letterId);
+    const revision = {
+      ...draft,
+      revisionOfId: original.letterId,
+      nomorSuratCustom: original.letterNumber,
+      fields: { ...draft.fields, keperluan: 'Koreksi kegiatan' },
+    };
+    await preview(revision).expect(403);
+    await expect(svc.preview(revision, { ...admin, role: 'OPERATOR' })).rejects.toThrow(/admin TU/);
+    await expect(svc.preview(revision, admin)).rejects.toThrow(/versi terbaru/);
+    await svc.confirmDownload(original.letterId, original.receipt, undefined, meta);
+    const source = await prisma.letter.findUniqueOrThrow({ where: { id: original.letterId } });
+    expect(source.primaryStudentId).toBeNull();
+    const corrected = await svc.preview(revision, admin);
+    expect(corrected.number).toBe(original.letterNumber);
+    const next = await svc.generate(
+      {
+        ...revision,
+        output: 'docx',
+        requestId: 'e2e-' + suffix + '-revised',
+        previewHash: corrected.previewHash,
+      },
+      admin,
+      meta,
+    );
+    createdLetterIds.push(next.letterId);
+    expect((await svc.detail(original.letterId)).latestRevision).toBeNull();
+    await svc.confirmDownload(next.letterId, next.receipt, admin, meta);
+    expect((await svc.detail(original.letterId)).latestRevision?.id).toBe(next.letterId);
+    expect((await svc.detail(next.letterId)).revisionOf?.id).toBe(original.letterId);
+    await expect(svc.preview(revision, admin)).rejects.toThrow(/versi terbaru/);
+    const saved = await prisma.archiveFile.findUniqueOrThrow({ where: { id: original.receipt } });
+    expect((await storage.get(saved.storageKey)).equals(original.buffer)).toBe(true);
+    expect(next.buffer.equals(original.buffer)).toBe(false);
+  });
+
+  it('pratinjau teks tetap tersedia saat konversi PDF sibuk', async () => {
+    const dto = previewPayload();
+    dto.fields.tujuan = 'Pengujian tanpa konversi';
+    const conversion = jest
+      .spyOn(app.get(PdfService), 'convert')
+      .mockRejectedValueOnce(new PublicServiceUnavailableException('pdf_busy'));
+    try {
+      const preview = await app.get(LettersService).preview(dto, undefined);
+      expect(preview.pdfBase64).toBeUndefined();
+      expect(JSON.stringify(preview.document)).toContain(dto.fields.tujuan);
+    } finally {
+      conversion.mockRestore();
+    }
+  });
+
+  it('PDF unduhan staf memakai berkas pratinjau yang sama tanpa konversi ulang', async () => {
+    const letters = app.get(LettersService);
+    const dto = { ...previewPayload(), nomorSuratCustom: 'PDF/' + suffix };
+    const actor = { id: adminId, username: adminUsername, role: 'ADMIN' as const, tokenVersion: 0 };
+    const pdf = Buffer.from('%PDF-preview-' + suffix);
+    const conversion = jest.spyOn(app.get(PdfService), 'convert').mockResolvedValue(pdf);
+    try {
+      const preview = await letters.preview(dto, actor);
+      const result = await letters.generate(
+        { ...dto, previewHash: preview.previewHash, requestId: 'e2e-pdf-' + suffix, output: 'pdf' },
+        actor,
+        { ip: '127.0.0.1', userAgent: 'e2e' },
+      );
+      createdLetterIds.push(result.letterId);
+      expect(conversion).toHaveBeenCalledTimes(1);
+      expect(result.buffer.toString('base64')).toEqual(preview.pdfBase64);
+      expect(await prisma.archiveFile.count({ where: { letterId: result.letterId } })).toBe(0);
+    } finally {
+      conversion.mockRestore();
+    }
   });
 
   it('generate publik menghasilkan DOCX, header metadata, dan idempoten terhadap requestId', async () => {
@@ -260,11 +400,29 @@ describe('E-Surat API (e2e)', () => {
 
     generatedLetterId = first.headers['x-letter-id'] as string;
     generatedLetterNumber = first.headers['x-letter-number'] as string;
-    const saved = await prisma.letter.findUniqueOrThrow({ where: { id: generatedLetterId } });
+    const saved = await prisma.letter.findUniqueOrThrow({
+      where: { id: generatedLetterId },
+    });
     expect(saved.payloadSnapshot).toMatchObject({
       context: { penandatangan_id: '', nip_penandatangan: '', nip_kepsek: '' },
     });
     createdLetterIds.push(generatedLetterId);
+    const archive = { where: { letterId: generatedLetterId } };
+    expect(await prisma.archiveFile.count(archive)).toBe(0);
+    const receipt = first.headers['x-download-receipt'];
+    expect(receipt).toBeTruthy();
+    const confirm = (token: string) =>
+      agent
+        .post('/api/letters/' + generatedLetterId + '/confirm-download')
+        .set('x-csrf-token', csrf)
+        .send({ receipt: token });
+    await confirm('invalid-receipt').expect(404);
+    expect(await prisma.archiveFile.count(archive)).toBe(0);
+    await Promise.all([confirm(receipt).expect(204), confirm(receipt).expect(204)]);
+    expect(await prisma.archiveFile.count(archive)).toBe(1);
+    expect(await prisma.pendingDownload.count(archive)).toBe(0);
+    const archived = await prisma.archiveFile.findFirstOrThrow(archive);
+    expect(await storage.get(archived.storageKey)).toEqual(first.body);
 
     const second = await agent
       .post('/api/letters/generate')
@@ -289,6 +447,57 @@ describe('E-Surat API (e2e)', () => {
         fields: { ...publicPayload(requestId).fields, tujuan: 'Instansi Lain' },
       })
       .expect(409);
+  });
+
+  it('PDF gagal tidak mengarsipkan DOCX perantara dan Word bisa diulang dengan nomor yang sama', async () => {
+    const letters = app.get(LettersService);
+    const meta = { ip: '127.0.0.1', userAgent: 'e2e' };
+    const dto = publicPayload('e2e-' + suffix + '-pdf-retry');
+    const conversion = jest
+      .spyOn(app.get(PdfService), 'convert')
+      .mockRejectedValueOnce(new Error('PDF gagal'));
+    try {
+      await expect(letters.generate({ ...dto, output: 'pdf' }, undefined, meta)).rejects.toThrow(
+        'PDF gagal',
+      );
+    } finally {
+      conversion.mockRestore();
+    }
+    const failed = await prisma.letter.findUniqueOrThrow({
+      where: { requestId: dto.requestId },
+    });
+    createdLetterIds.push(failed.id);
+    expect(failed.status).toBe('FAILED');
+    const where = { letterId: failed.id };
+    expect(await prisma.archiveFile.count({ where })).toBe(0);
+    expect(await prisma.pendingDownload.count({ where })).toBe(0);
+
+    const word = await letters.generate({ ...dto, output: 'docx' }, undefined, meta);
+    expect(word.letterNumber).toBe(failed.letterNumber);
+    expect(word.letterId).toBe(failed.id);
+    const staff = {
+      id: adminId,
+      username: adminUsername,
+      role: 'ADMIN' as const,
+      tokenVersion: 0,
+    };
+    await expect(
+      letters.confirmDownload(word.letterId, word.receipt, staff, meta),
+    ).rejects.toThrow();
+    expect(await prisma.archiveFile.count({ where })).toBe(0);
+    const finalDraft = {
+      ...previewPayload(),
+      confirmedRequestId: dto.requestId,
+    };
+    await expect(letters.preview(finalDraft, undefined)).rejects.toThrow('Unduhan tidak ditemukan');
+    await letters.confirmDownload(word.letterId, word.receipt, undefined, meta);
+    const finalPreview = await letters.preview(finalDraft, undefined);
+    expect(finalPreview.number).toBe(word.letterNumber);
+    expect(JSON.stringify(finalPreview.document)).toContain(word.letterNumber);
+    if (process.env.REQUIRE_PDF === '1') expect(finalPreview.pdfBase64).toBeTruthy();
+    expect((await prisma.archiveFile.findMany({ where })).map((file) => file.format)).toEqual([
+      'DOCX',
+    ]);
   });
 
   it('mengalokasikan nomor otomatis berbeda untuk penerbitan paralel', async () => {
@@ -335,7 +544,11 @@ describe('E-Surat API (e2e)', () => {
     const admin = request.agent(app.getHttpServer());
     const session = await login(admin, adminUsername);
     expect(session.user).toEqual(
-      expect.objectContaining({ id: adminId, role: 'ADMIN', mustChangePassword: false }),
+      expect.objectContaining({
+        id: adminId,
+        role: 'ADMIN',
+        mustChangePassword: false,
+      }),
     );
     const csrf = session.csrfToken;
     await admin
@@ -343,6 +556,27 @@ describe('E-Surat API (e2e)', () => {
       .set('x-csrf-token', csrf)
       .send({ kode: '123.456' })
       .expect(409);
+    const number = 'TEST/' + suffix;
+    const draft = { ...previewPayload(), nomorSuratCustom: number };
+    const before = await prisma.letter.count();
+    const preview = await admin
+      .post('/api/letters/preview')
+      .set('x-csrf-token', csrf)
+      .send(draft)
+      .expect(200);
+    expect(preview.body.number).toBe(number);
+    expect(JSON.stringify(preview.body.document)).toContain(number);
+    expect(await prisma.letter.count()).toBe(before);
+    await admin
+      .post('/api/letters/generate')
+      .set('x-csrf-token', csrf)
+      .send({
+        ...draft,
+        nomorSuratCustom: number + '-stale',
+        previewHash: preview.body.previewHash,
+      })
+      .expect(409);
+    expect(await prisma.letter.count()).toBe(before);
     const attempts = await Promise.all(
       [1, 2].map((i) =>
         admin
@@ -350,7 +584,8 @@ describe('E-Surat API (e2e)', () => {
           .set('x-csrf-token', csrf)
           .send({
             ...publicPayload('e2e-' + suffix + '-manual-' + i),
-            nomorSuratCustom: 'TEST/' + suffix,
+            nomorSuratCustom: number,
+            previewHash: preview.body.previewHash,
           }),
       ),
     );
@@ -401,6 +636,7 @@ describe('E-Surat API (e2e)', () => {
     expect([200, 503]).toContain(pdf.status);
     if (process.env.REQUIRE_PDF === '1') expect(pdf.status).toBe(200);
     if (pdf.status === 200) expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(await prisma.archiveFile.count({ where: { letterId } })).toBe(1);
     if (pdf.status === 503) {
       expect(JSON.stringify(pdf.body)).toMatch(/PDF|LibreOffice/i);
     }
@@ -454,7 +690,12 @@ describe('E-Surat API (e2e)', () => {
   it('memeriksa algoritma, peran aktual, masa berlaku dan versi sesi Bearer', async () => {
     const jwt = app.get(JwtService);
     const server = app.getHttpServer();
-    const claims = { sub: operatorId, username: operatorUsername, role: 'ADMIN', tv: 0 };
+    const claims = {
+      sub: operatorId,
+      username: operatorUsername,
+      role: 'ADMIN',
+      tv: 0,
+    };
     const token = await jwt.signAsync(claims);
     await request(server)
       .get('/api/users')
@@ -532,7 +773,10 @@ describe('E-Surat API (e2e)', () => {
     const second = request.agent(app.getHttpServer());
     await login(first, operatorUsername);
     const session = await login(second, operatorUsername);
-    await prisma.user.update({ where: { id: operatorId }, data: { mustChangePassword: true } });
+    await prisma.user.update({
+      where: { id: operatorId },
+      data: { mustChangePassword: true },
+    });
     await first.get('/api/auth/me').expect(200);
     await first.get('/api/letters/history').expect(403);
     await first.get('/api/letters/types').expect(403);
@@ -598,18 +842,32 @@ describe('E-Surat API (e2e)', () => {
       include: { currentVersion: true },
     });
     const sample = await storage.get(source.currentVersion!.originalStorageKey);
-    const scratch = await prisma.letterTemplate.create({
-      data: {
-        key: 'e2e_' + suffix,
-        label: 'Uji versi',
-        description: 'Uji paralel',
-        category: source.category,
-        signer: source.signer,
-        personMode: source.personMode,
-        defaultCode: source.defaultCode,
-      },
-    });
+    const upload = await admin
+      .post('/api/letter-templates')
+      .set('x-csrf-token', csrfToken)
+      .field('key', 'e2e_' + suffix)
+      .field('label', 'Uji versi')
+      .field('description', 'Uji paralel')
+      .field('category', source.category)
+      .field('signer', source.signer)
+      .field('personMode', source.personMode)
+      .field('defaultCode', source.defaultCode)
+      .attach('file', sample, 'contoh.docx')
+      .expect(201);
+    const scratch = upload.body;
     try {
+      const published = await request(app.getHttpServer()).get('/api/letters/types').expect(200);
+      expect(published.body.items).toContainEqual(
+        expect.objectContaining({ key: scratch.key, version: 1 }),
+      );
+      const guest = request.agent(app.getHttpServer());
+      const csrf = await csrfFor(guest);
+      const preview = await guest
+        .post('/api/letters/preview')
+        .set('x-csrf-token', csrf)
+        .send({ ...previewPayload(), templateKey: scratch.key })
+        .expect(200);
+      expect(preview.body.templateLabel).toBe('Uji versi');
       const uploads = await Promise.all(
         [1, 2].map((i) =>
           admin
@@ -619,13 +877,25 @@ describe('E-Surat API (e2e)', () => {
         ),
       );
       expect(uploads.map((r) => r.status)).toEqual([201, 201]);
+      const publicList = await request(app.getHttpServer()).get('/api/letters/types').expect(200);
+      expect(publicList.body.items).toContainEqual(
+        expect.objectContaining({ key: scratch.key, version: 3 }),
+      );
+      await admin
+        .patch('/api/letter-templates/' + scratch.id)
+        .set('x-csrf-token', csrfToken)
+        .send({ active: false })
+        .expect(200);
+      const without = await request(app.getHttpServer()).get('/api/letters/types').expect(200);
+      expect(without.body.items).not.toContainEqual(expect.objectContaining({ key: scratch.key }));
       const versions = await prisma.letterTemplateVersion.findMany({
         where: { templateId: scratch.id },
         orderBy: { version: 'asc' },
       });
       expect(versions.map((v) => [v.version, v.status])).toEqual([
         [1, 'ARCHIVED'],
-        [2, 'ACTIVE'],
+        [2, 'ARCHIVED'],
+        [3, 'ACTIVE'],
       ]);
       for (const v of versions)
         expect((await storage.get(v.originalStorageKey)).equals(sample)).toBe(true);

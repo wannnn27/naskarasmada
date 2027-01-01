@@ -1,0 +1,12 @@
+{
+  "name": "sipena-smada",
+  "pages_build_output_dir": "../dist-cloudflare",
+  "compatibility_date": "2026-12-15",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sipena-smada-demo",
+      "database_id": "0b4b22d0-3a76-463d-ab58-a03d5b16c220"
+    }
+  ]
+}

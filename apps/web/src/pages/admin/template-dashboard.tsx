@@ -1,3 +1,4 @@
+import { cloudDemo } from '@/lib/cloud-demo';
 import { useQuery } from '@tanstack/react-query';
 import { FilePlus2, Files, ArrowRight } from 'lucide-react';
 import { useState } from 'react';
@@ -27,7 +28,9 @@ export function TemplateDashboard() {
               <Link to="/admin/riwayat"><Files className="size-4" /> Riwayat Surat</Link>
             </Button>
             <Button asChild>
-              <Link to="/admin/template?baru=1"><FilePlus2 className="size-4" /> Tambah Template</Link>
+              {!cloudDemo && import.meta.env.MODE === 'preview'
+                ? <Link to="/"><FilePlus2 className="size-4" /> Buat Surat</Link>
+                : <Link to="/admin/template?baru=1"><FilePlus2 className="size-4" /> Tambah Template</Link>}
             </Button>
           </>
         }
@@ -46,7 +49,7 @@ export function TemplateDashboard() {
             </h2>
             <p className="text-sm text-blue-50">{active} aktif · {templates.length - active} nonaktif</p>
           </div>
-          {templates.length > 0 && (
+          {import.meta.env.MODE !== 'preview' && templates.length > 0 && (
             <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-end gap-2 xl:max-w-[32rem]">
               <div className="min-w-0 flex-1 basis-48">
                 <label htmlFor="version-target" className="mb-1 block text-xs font-semibold">

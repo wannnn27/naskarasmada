@@ -25,6 +25,7 @@ export interface LetterField {
 }
 
 export interface LetterTemplate {
+  identityFields?: Array<{ name: string; label: string; maxLength: number; required: boolean }>;
   id: string;
   key: string;
   label: string;
@@ -58,6 +59,8 @@ export interface PersonSearchResult {
 }
 
 export interface LetterPayload {
+  revisionOfId?: string;
+  manualPeople?: Record<string, string>[];
   templateKey: string;
   tanggalSurat: string;
   kodeArsip?: string;
@@ -76,7 +79,20 @@ export interface PreviewRecipient {
   kind: 'EMPLOYEE' | 'STUDENT';
 }
 
+export type DocumentBlock =
+  | {
+      kind: 'paragraph';
+      text: string;
+      align: 'left' | 'right' | 'center' | 'justify';
+      bold: boolean;
+    }
+  | { kind: 'table'; rows: string[][] }
+  | { kind: 'image'; src: string };
+
 export interface LetterPreview {
+  pdfBase64?: string;
+  previewHash?: string;
+  document?: DocumentBlock[];
   templateKey: string;
   templateLabel: string;
   category: Category;
@@ -91,6 +107,7 @@ export interface LetterPreview {
 }
 
 export interface GeneratedLetter {
+  receipt: string;
   blob: Blob;
   filename: string;
   letterNumber: string;
@@ -125,6 +142,8 @@ export interface LetterHistoryItem {
 }
 
 export interface LetterDetail {
+  revisionOf?: { id: string; letterNumber: string | null } | null;
+  latestRevision?: { id: string; letterNumber: string | null } | null;
   id: string;
   letterNumber: string | null;
   requestId: string;
@@ -234,6 +253,8 @@ export interface ArchiveCode {
 }
 
 export interface ArchiveFileItem {
+  revisionOfId?: string | null;
+  latestRevisionId?: string | null;
   id: string;
   letterId: string;
   format: 'DOCX' | 'PDF';

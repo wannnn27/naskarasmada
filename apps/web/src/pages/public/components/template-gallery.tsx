@@ -1,4 +1,12 @@
-import { ArrowRight, Building2, CheckCircle2, GraduationCap, Presentation, Search, type LucideIcon } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CheckCircle2,
+  GraduationCap,
+  Presentation,
+  Search,
+  type LucideIcon,
+} from 'lucide-react';
 import * as React from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -13,9 +21,9 @@ const CATEGORIES: Array<{ key: Category; label: string; icon: LucideIcon }> = [
 ];
 
 const iconColors: Record<string, string> = {
-  microphone: 'text-violet-700',
-  award: 'text-violet-700',
-  'calendar-minus': 'text-violet-700',
+  microphone: 'text-sky-700',
+  award: 'text-sky-700',
+  'calendar-minus': 'text-sky-700',
   envelope: 'text-teal-700',
   'user-nurse': 'text-teal-700',
   'user-graduate': 'text-teal-700',
@@ -26,14 +34,12 @@ const iconColors: Record<string, string> = {
 
 export function TemplateGallery({
   templates,
-  isStaff,
   selectedKey,
   category,
   onCategoryChange,
   onSelect,
 }: {
   templates: LetterTemplate[];
-  isStaff: boolean;
   selectedKey: string | null;
   category: Category;
   onCategoryChange: (category: Category) => void;
@@ -120,11 +126,6 @@ export function TemplateGallery({
       </div>
 
       <div id="template-list" role="tabpanel" aria-labelledby={'category-' + category}>
-        {!isStaff && category !== 'UMUM' && (
-          <p className="mt-4 rounded-lg bg-brand-soft px-4 py-3 text-sm text-brand">
-            Untuk mengajukan surat ini, sampaikan jenis surat, tujuan, dan tanggal yang diperlukan kepada Tata Usaha.
-          </p>
-        )}
         {visible.length === 0 ? (
           <p className="mt-5 rounded-lg border border-brand-border bg-brand-soft px-4 py-3 text-sm text-brand">
             Tidak ada jenis surat yang cocok pada kategori ini.
@@ -144,18 +145,6 @@ export function TemplateGallery({
                   </span>
                 </>
               );
-              if (!isStaff && (template.category !== 'UMUM' || template.personMode !== 'NONE')) {
-                return (
-                  <article key={template.key} className={row}>
-                    {icon}
-                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere] lg:w-full">
-                      <h3 className="font-bold text-ink lg:text-lg">{template.label}</h3>
-                      <p className="mt-1 text-sm text-ink-secondary">{template.description}</p>
-                      <p className="mt-2 text-sm font-semibold">Dilayani Tata Usaha</p>
-                    </div>
-                  </article>
-                );
-              }
               const selected = template.key === selectedKey;
               return (
                 <button

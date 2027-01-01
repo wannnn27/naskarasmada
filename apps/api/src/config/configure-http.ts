@@ -54,6 +54,12 @@ export function configureHttp(app: INestApplication): void {
       return callback(new ForbiddenException('Origin tidak diizinkan oleh CORS'), false);
     },
     credentials: true,
-    exposedHeaders: ['X-Letter-Id', 'X-Letter-Number', 'X-Letter-Status', 'Content-Disposition'],
+    exposedHeaders: [
+      'X-Letter-Id',
+      'X-Letter-Number',
+      'X-Letter-Status',
+      'X-Download-Receipt',
+      'Content-Disposition',
+    ],
   });
 }

@@ -3,6 +3,64 @@
 Dokumen ini menjelaskan cara menjalankan SIPENA versi baru (NestJS + React +
 PostgreSQL) di lingkungan produksi dengan HTTPS, serta prosedur backup/restore.
 
+## Aplikasi privat TU di Cloudflare
+
+Ikuti [panduan khusus TU](../ops/cloudflare-tu/README.md) untuk membuat paket
+React, NestJS dan LibreOffice. Versi ini memerlukan PostgreSQL tersendiri dan
+Cloudflare Access untuk satu pemilik saat uji coba. Jangan arahkan aplikasi
+demo ke API atau database TU.
+
+## Demo publik di Cloudflare Pages
+
+[Demo SIPENA](https://sipena-smada.pages.dev/) dan [Demo Admin](https://sipena-smada.pages.dev/login)
+menggunakan 13 templat bawaan dan identitas fiktif. API Pages Functions melayani
+jalur `/api/*` dengan binding `DB` ke D1 `sipena-smada-demo`. Data contoh admin
+tetap terpisah dari akun dan basis data sekolah. Gunakan hanya data fiktif.
+
+Pada portal, pengunjung mengubah identitas contoh dan isian surat, lalu memeriksa
+PDF sebelum mengunduh. Untuk mencoba peran TU di profil browser yang sama,
+pilih **Demo Admin → Masuk sebagai Admin**. Dashboard menghitung surat dari
+arsip sesi tersebut. Pilih **Perbaiki surat** untuk membuka isian sebelumnya.
+Unduh hasil perbaikan untuk menambahkan revisi dan mempertahankan berkas asli.
+Arsip sebelum pembaruan ini tetap dapat diunduh tanpa fitur revisi.
+
+**Tambah Template** menyediakan contoh siap terbit dan impor teks DOCX lokal.
+File asli tidak diunggah. Teks yang disetujui dikirim saat terbit. Demo memakai
+kop standar dan maksimal 10 kolom tambahan dari penanda seperti `{{acara}}`.
+Gambar, tabel, dan format dari DOCX tambahan tidak disalin. Setelah terbit,
+keluar dari admin untuk mencoba templat dari portal publik di profil browser
+yang sama. Setiap pengunjung dapat menambahkan hingga 5 templat dalam 24 jam.
+Mode admin hanya simulasi. Seluruh data demo terikat ke cookie pengunjung.
+
+Build membaca tata letak dan kop dari Word. Backend demo membuat PDF dengan
+pdf-lib serta DOCX berdasarkan XML templat. Tata letak dapat berbeda dari
+LibreOffice di server lokal. Nomor demo tidak mengalokasikan nomor resmi.
+
+[Arsip saya](https://sipena-smada.pages.dev/arsip) dipisahkan dengan cookie
+HttpOnly per profil browser. Pengguna perangkat bersama dalam profil yang sama
+bisa melihat arsip tersebut. Pratinjau tidak menulis ke D1. Unduhan yang belum
+dikonfirmasi kedaluwarsa setelah 15 menit. Browser mengonfirmasi setelah menerima
+berkas dan memulai penyimpanan, tanpa mengetahui hasil dialog simpan di perangkat.
+Berkas terkonfirmasi tersedia selama 24 jam. Baris kedaluwarsa dibersihkan saat
+unduhan berikutnya. Batas demo 30 berkas per sesi dan 1.150 berkas seluruh demo.
+
+Jalankan dari akar monorepo dengan Wrangler yang memiliki akses Pages dan D1.
+Konfigurasi demo berada di `apps/web/cloudflare/wrangler.jsonc`. Skema awal
+sudah diterapkan pada proyek SIPENA. Untuk database demo baru, sesuaikan ID
+binding dan jalankan `npx wrangler@4 d1 execute DB --remote --file=schema.sql`
+dari direktori tersebut.
+
+```bash
+npm run build:cloudflare -w @esurat/web
+(cd apps/web/cloudflare && npx wrangler@4 pages deploy --branch=backend-demo)
+node apps/web/cloudflare/check.mjs https://backend-demo.sipena-smada.pages.dev
+node apps/web/cloudflare/check-browser.mjs https://backend-demo.sipena-smada.pages.dev
+(cd apps/web/cloudflare && npx wrangler@4 pages deploy --branch=main)
+```
+
+Tes membuat sesi tersendiri dengan berkas contoh yang juga kedaluwarsa.
+Build GitHub Pages tetap statis. Worker `naskarasmada` memiliki konfigurasi terpisah.
+
 ## 1. Komponen
 
 | Komponen | Peran | Catatan |
@@ -247,7 +305,7 @@ Swagger (`/api/docs`) selalu nonaktif di produksi. Tetapkan `SWAGGER_ENABLED=0`.
 
 ### Migrasi konfigurasi
 
-Isi JWT_SECRET dari pengelola rahasia dengan nilai acak minimal 32 karakter. Rotasi mengakhiri sesi yang ada. Saat membuat akun pertama, sediakan SEED_ADMIN_PASSWORD dan SEED_OPERATOR_PASSWORD berbeda, minimal 12 karakter dengan huruf dan angka. Hapus dari lingkungan setelah seed. Akun yang sudah ada dilewati. Periksa override lama untuk Swagger dan layanan publik. Layanan umum aktif jika PUBLIC_LETTERS_ENABLED=1.
+Isi JWT_SECRET dari pengelola rahasia dengan nilai acak minimal 32 karakter. Rotasi mengakhiri sesi yang ada. Saat membuat akun pertama, sediakan SEED_ADMIN_PASSWORD dan SEED_OPERATOR_PASSWORD berbeda, minimal 12 karakter dengan huruf dan angka. Hapus dari lingkungan setelah seed. Akun yang sudah ada dilewati. Periksa override lama untuk Swagger dan layanan publik. Layanan mandiri untuk semua kategori aktif jika PUBLIC_LETTERS_ENABLED=1.
 
 Host bawaan hanya loopback. Untuk kontainer, ikat HOST ke antarmuka privat yang dapat dijangkau proxy. Jangan publikasikan port API langsung. Gunakan origin eksplisit, sesuaikan TRUST_PROXY dengan jumlah hop, dan pasang CSP di server statis React juga. Gunakan pembatasan laju bersama di proxy saat ada beberapa proses.
 
@@ -348,5 +406,5 @@ eksternal:
    non-GET berbasis cookie.
 3. Gunakan token CSRF baru setelah login. `/api/public/search` memerlukan sesi staf.
    `/api/letters/preview` dan `/api/letters/generate` hanya menerima pengguna anonim
-   untuk surat umum bila `PUBLIC_LETTERS_ENABLED=1`. Permintaan tulis dengan Bearer
+   bila `PUBLIC_LETTERS_ENABLED=1`. Isian identitas publik memakai `manualPeople`, sedangkan pencarian data master hanya tersedia bagi staf. Permintaan tulis dengan Bearer
    lokal yang valid dikecualikan dari pemeriksaan CSRF.

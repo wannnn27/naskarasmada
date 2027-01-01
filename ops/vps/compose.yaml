@@ -1,0 +1,55 @@
+name: sipena
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sipena
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "sipena"]
+      interval: 5s
+      retries: 20
+  api:
+    build:
+      context: ../..
+      dockerfile: ops/vps/Dockerfile
+      target: api
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "1"
+      PUBLIC_LETTERS_ENABLED: "0"
+      JWT_SECRET: ${JWT_SECRET:?}
+      CORS_ORIGINS: https://${DOMAIN:?}
+      WEB_ORIGIN: https://${DOMAIN:?}
+      DATABASE_URL: postgresql://sipena_web:${WEB_PASSWORD:?}@db:5432/sipena
+      DATABASE_URL_UNPOOLED: postgresql://sipena_web:${WEB_PASSWORD:?}@db:5432/sipena
+      STORAGE_ROOT: /storage
+      LIBREOFFICE_PATH: /usr/bin/libreoffice
+    volumes:
+      - documents:/storage
+  web:
+    build:
+      context: ../..
+      dockerfile: ops/vps/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - certificates:/data
+volumes:
+  database:
+  documents:
+  certificates:

@@ -1,6 +1,7 @@
 .env
 .env*
 !.env.example
+.dev.vars*
 *.log
 .DS_Store
 Thumbs.db
@@ -21,6 +22,9 @@ node_modules/
 /apps/api/dist/
 /apps/api/var/
 /apps/web/dist/
+/apps/web/dist-cloudflare/
+/apps/web/dist-tu/
+.wrangler/
 /apps/web/tsconfig.tsbuildinfo
 /apps/api/coverage/
 /apps/web/coverage/
@@ -36,3 +40,6 @@ node_modules/
 *.pem
 *.p12
 *.pfx
+
+# Local Graphify analysis and caches
+/graphify-out/

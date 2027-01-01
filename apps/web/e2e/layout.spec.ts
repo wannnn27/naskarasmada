@@ -24,6 +24,11 @@ test('navigasi, keterbacaan dan lebar semua modul', async ({ page, request }) =>
     },
   });
   expect(generated.status()).toBe(201);
+  const confirm = await request.post('/api/letters/' + generated.headers()['x-letter-id'] + '/confirm-download', {
+    headers: { 'x-csrf-token': csrf.csrfToken },
+    data: { receipt: generated.headers()['x-download-receipt'] },
+  });
+  expect(confirm.status()).toBe(204);
   await page.goto('/login');
   await page.locator('#username').fill(process.env.E2E_WEB_USERNAME!);
   await page.locator('#password').fill(process.env.E2E_WEB_PASSWORD!);
